@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Chi tiêu Pupi">
+  <title>Chi tiêu Pupi</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Full-Screen Welcome & PIN Lock Overlay -->
+  <div class="lock-screen" id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockGreeting">
+    <div class="lock-card">
+      <div class="lock-brand">
+        <div class="lock-avatar" aria-hidden="true">Pupi</div>
+        <h1 class="lock-greeting" id="lockGreeting">Xin chào</h1>
+        <p class="lock-sub" id="lockSubtitle">Chi tiêu Pupi — Nhập mã PIN để mở khóa và đồng bộ trực tiếp với Google Sheets</p>
+      </div>
+
+      <div class="lock-notice hidden" id="lockNotice"></div>
+
+      <!-- Backend Mode Switcher: Data cá nhân vs Cloud Data -->
+      <div class="backend-switch" id="lockBackendSwitch" role="tablist">
+        <button type="button" class="backend-tab active" data-backend-mode="sheets">Data cá nhân</button>
+        <button type="button" class="backend-tab" data-backend-mode="firebase">Cloud Data</button>
+      </div>
+
+      <!-- Mode 1: Google Sheets Form -->
+      <form id="lockForm" class="stack-sm" autocomplete="off">
+        <div class="field" id="lockUrlField">
+          <label class="field-label-sm" for="lockApiUrl">Web App URL (/exec)</label>
+          <input
+            type="url"
+            id="lockApiUrl"
+            class="input"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            autocomplete="off"
+          >
+        </div>
+
+        <div class="field">
+          <label class="field-label-sm" for="lockPinInput">Mã PIN bảo mật</label>
+          <div class="input-secret-wrap">
+            <input
+              type="password"
+              id="lockPinInput"
+              class="input lock-pin-input"
+              inputmode="numeric"
+              placeholder="••••••"
+              autocomplete="off"
+              required
+            >
+            <button type="button" class="secret-eye-btn" id="btnToggleLockPinMask" aria-label="Hiện hoặc ẩn mã PIN" title="Ẩn / Hiện PIN"></button>
+          </div>
+        </div>
+
+        <div class="lock-error hidden" id="lockError" role="alert"></div>
+
+        <button type="submit" class="btn btn-primary btn-lg btn-block" id="btnUnlockApp">
+          Mở khóa &amp; Đồng bộ
+        </button>
+
+        <div class="lock-footer-actions">
+          <button type="button" class="btn-link hidden" id="btnToggleLockUrl">Đổi sổ Google Sheets</button>
+          <button type="button" class="btn-link" id="btnOpenSelfHostGuide">Tự tạo sổ riêng cho bạn?</button>
+        </div>
+      </form>
+
+      <!-- Mode 2: Firebase 1-Tap Google Sign-In -->
+      <div id="lockFirebasePanel" class="stack-sm hidden">
+        <div id="fbConfigSetupBox" class="fb-config-box hidden">
+          <label class="field-label-sm" for="fbConfigJsonInput">Dán Firebase Config (JSON) lần đầu</label>
+          <textarea
+            id="fbConfigJsonInput"
+            class="input fb-textarea"
+            rows="4"
+            placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'
+          ></textarea>
+          <button type="button" class="btn btn-secondary btn-sm btn-block" id="btnSaveFbConfig">Lưu cấu hình Firebase</button>
+        </div>
+
+        <div class="field">
+          <label class="field-label-sm" for="fbLockInviteInput">Mã mời dùng chung (bỏ trống nếu mở sổ riêng)</label>
+          <input
+            type="text"
+            id="fbLockInviteInput"
+            class="input"
+            maxlength="12"
+            placeholder="Ví dụ: AB12CD (không bắt buộc)"
+            autocomplete="off"
+          >
+        </div>
+
+        <div class="lock-error hidden" id="fbLockError" role="alert"></div>
+
+        <button type="button" class="btn btn-google btn-lg btn-block" id="btnFbGoogleSignIn">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+          </svg>
+          <span>Đăng nhập bằng Google</span>
+        </button>
+
+        <div class="lock-footer-actions">
+          <button type="button" class="btn-link" id="btnToggleFbConfig">Cấu hình Firebase</button>
+          <button type="button" class="btn-link" id="btnOpenFbGuide">Hướng dẫn bật Firebase</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell locked" id="appShell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="header-title-wrap">
+          <h1 class="app-title" id="headerTitle">Nhập giao dịch</h1>
+          <span class="sync-badge" id="syncStatus">Chưa kết nối</span>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="icon-btn" id="btnToggleDarkHeader" aria-label="Chuyển chế độ sáng tối" title="Chế độ Sáng / Tối">
+            <svg id="iconMoon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <svg id="iconSun" class="hidden" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="btnSync" aria-label="Đồng bộ dữ liệu" title="Đồng bộ">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+              <path d="M3 3v5h5"></path>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+              <path d="M16 16h5v5"></path>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="btnLockApp" aria-label="Khóa ứng dụng" title="Khóa PIN">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="app-main" id="appMain">
+      <!-- Connection Notice Banner -->
+      <div class="connect-banner hidden" id="connectBanner">
+        <div class="connect-banner-text">
+          <strong>Chưa kết nối Google Sheets</strong>
+          <span>Nhập URL Web App (/exec) và mã PIN để đồng bộ dữ liệu.</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" id="btnOpenConnectFromBanner">Kết nối</button>
+      </div>
+
+      <!-- ==================== TAB 1: NHẬP ==================== -->
+      <section class="tab-panel active" id="tab-entry" data-tab="entry" aria-label="Nhập giao dịch">
+        <form id="txForm" class="stack-md" autocomplete="off">
+          <input type="hidden" id="txEditId" value="">
+
+          <!-- Edit Mode Banner -->
+          <div class="edit-banner hidden" id="txEditBanner">
+            <span>Đang sửa giao dịch</span>
+            <button type="button" class="btn-link" id="btnCancelEdit">Hủy sửa</button>
+          </div>
+
+          <!-- Hero Amount Input Card -->
+          <div class="card amount-card" id="amountCard">
+            <label class="amount-label" for="txAmount">Số tiền (VND)</label>
+            <div class="amount-input-wrap">
+              <input
+                type="text"
+                id="txAmount"
+                class="amount-input"
+                inputmode="numeric"
+                pattern="[0-9.,]*"
+                placeholder="0"
+                autocomplete="off"
+                required
+              >
+              <span class="amount-currency" id="entryCurrencyLabel">₫</span>
+            </div>
+            <div class="quick-amounts" aria-label="Mức tiền nhanh">
+              <button type="button" class="chip-amount" data-add-amount="50000">+50.000</button>
+              <button type="button" class="chip-amount" data-add-amount="100000">+100.000</button>
+              <button type="button" class="chip-amount" data-add-amount="500000">+500.000</button>
+              <button type="button" class="chip-amount chip-clear" id="btnClearAmount">Xóa</button>
+            </div>
+
+            <div class="type-segment" role="tablist" aria-label="Loại giao dịch">
+              <button type="button" class="seg-btn active" data-tx-type="expense" id="btnTypeExpense">Chi</button>
+              <button type="button" class="seg-btn" data-tx-type="income" id="btnTypeIncome">Thu</button>
+              <button type="button" class="seg-btn" data-tx-type="transfer" id="btnTypeTransfer">Chuyển nhau</button>
+            </div>
+          </div>
+
+          <!-- Owner / Transfer Direction -->
+          <div class="card stack-sm">
+            <div class="field-row-header">
+              <span class="field-label" id="ownerFieldLabel">Người thực hiện</span>
+              <button type="button" class="btn-link" id="btnQuickAddMember">+ Thêm người</button>
+            </div>
+            <div class="member-pills" id="ownerSingleGroup"></div>
+            <div class="transfer-picker hidden" id="transferDirGroup">
+              <div class="transfer-picker-row">
+                <div class="field">
+                  <label class="field-label-sm" for="txTransferFrom">Người chuyển</label>
+                  <select id="txTransferFrom" class="input"></select>
+                </div>
+                <button type="button" class="icon-btn-sm swap-btn" id="btnSwapTransfer" aria-label="Đổi chiều chuyển" title="Đổi chiều">⇄</button>
+                <div class="field">
+                  <label class="field-label-sm" for="txTransferTo">Người nhận</label>
+                  <select id="txTransferTo" class="input"></select>
+                </div>
+              </div>
+              <div class="empty-hint hidden" id="transferNeedMoreHint">
+                Cần ít nhất 2 thành viên để thực hiện chuyển tiền nội bộ. Bấm "+ Thêm người" ở trên.
+              </div>
+            </div>
+            <p class="helper-text hidden" id="transferHint">
+              Chuyển tiền nội bộ giữa các thành viên — không tính vào Tổng thu / Tổng chi và không đổi tổng số dư chung.
+            </p>
+          </div>
+
+          <!-- Payment Methods (only for expense) -->
+          <div class="card stack-sm" id="methodSection">
+            <div class="field-row-header">
+              <span class="field-label">Phương thức thanh toán</span>
+              <span class="field-meta" id="selectedChannelMeta"></span>
+            </div>
+            <div class="method-grid" id="methodGrid"></div>
+
+            <!-- Deferred / Installment Details (shown when non-cash channel selected) -->
+            <div class="deferred-box hidden" id="deferredOptionsBox">
+              <div class="deferred-toggle-row">
+                <label class="switch-label" for="txOldDebtToggle">
+                  <input type="checkbox" id="txOldDebtToggle">
+                  <span>Dư nợ cũ (lùi ngày &amp; khóa lãi 0%)</span>
+                </label>
+              </div>
+
+              <div class="old-debt-month-row hidden" id="oldDebtMonthRow">
+                <label class="field-label-sm" for="txOldDebtDueMonth">Kỳ sao kê đến hạn đầu tiên</label>
+                <input type="month" id="txOldDebtDueMonth" class="input">
+                <p class="helper-text">
+                  Ngày giao dịch tự lùi về đầu tháng trước kỳ đến hạn để khớp kỳ sao kê và khóa lãi suất 0% (tránh tính trùng lãi).
+                </p>
+              </div>
+
+              <div class="grid-2">
+                <div class="field">
+                  <label class="field-label-sm" for="txInstallments">Số kỳ (tháng)</label>
+                  <input type="number" id="txInstallments" class="input" inputmode="numeric" min="1" max="60" value="1">
+                </div>
+                <div class="field">
+                  <label class="field-label-sm" for="txMonthlyRatePct">Lãi suất / tháng (%)</label>
+                  <input type="text" id="txMonthlyRatePct" class="input" inputmode="decimal" value="0">
+                </div>
+              </div>
+
+              <div class="schedule-preview" id="txSchedulePreview"></div>
+            </div>
+          </div>
+
+          <!-- Category (separate for expense vs income) -->
+          <div class="card stack-sm" id="categorySection">
+            <div class="field-row-header">
+              <span class="field-label" id="categorySectionLabel">Danh mục Chi</span>
+              <button type="button" class="btn-link" id="btnQuickAddCategory">+ Thêm mục Chi</button>
+            </div>
+            <div class="category-chips" id="categoryChips"></div>
+          </div>
+
+          <!-- Date & Note -->
+          <div class="card stack-sm">
+            <div class="grid-date-note">
+              <div class="field">
+                <label class="field-label-sm" for="txDate">Ngày giao dịch</label>
+                <input type="date" id="txDate" class="input" required>
+              </div>
+              <div class="field">
+                <label class="field-label-sm" for="txNote">Ghi chú</label>
+                <input type="text" id="txNote" class="input" maxlength="300" placeholder="Ví dụ: Đi chợ, tiền điện...">
+              </div>
+            </div>
+          </div>
+
+          <!-- Submit CTA -->
+          <button type="submit" class="btn btn-primary btn-lg btn-block" id="btnSubmitTx">
+            Lưu giao dịch
+          </button>
+        </form>
+      </section>
+
+      <!-- ==================== TAB 2: TỔNG QUAN ==================== -->
+      <section class="tab-panel" id="tab-overview" data-tab="overview" aria-label="Tổng quan">
+        <div class="stack-md">
+          <!-- Month Switcher + Add/Reorder Dashboard Corner Actions -->
+          <div class="month-bar card">
+            <button type="button" class="icon-btn-sm" id="btnPrevMonth" aria-label="Tháng trước">‹</button>
+            <div class="month-bar-center">
+              <input type="month" id="overviewMonthPicker" class="month-picker-inline" aria-label="Chọn tháng xem tổng quan">
+            </div>
+            <button type="button" class="icon-btn-sm" id="btnNextMonth" aria-label="Tháng sau">›</button>
+            <div class="ov-bar-tools">
+              <button type="button" class="icon-btn-sm ov-tool-btn hidden" id="btnToggleReorderDash" aria-label="Sắp xếp vị trí biểu đồ" title="Sắp xếp vị trí biểu đồ">⇅</button>
+              <button type="button" class="icon-btn-sm ov-add-dash-btn" id="btnOpenDashGallery" aria-label="Thêm biểu đồ" title="Thêm biểu đồ">+</button>
+            </div>
+          </div>
+
+          <!-- Reorder Mode Hint Banner -->
+          <div class="reorder-banner hidden" id="ovReorderBanner">
+            <span>Đang sắp xếp: kéo thả thẻ hoặc bấm ▲ ▼ để đổi vị trí</span>
+            <button type="button" class="btn btn-sm btn-primary" id="btnDoneReorderDash">Xong</button>
+          </div>
+
+          <!-- Total Cash Balance Card -->
+          <div class="card balance-hero">
+            <div class="balance-hero-top">
+              <span class="balance-caption">Tổng số dư tiền mặt / CK</span>
+              <strong class="balance-total" id="ovTotalBalance">0 ₫</strong>
+            </div>
+            <div class="balance-members-grid" id="ovMembersBalanceGrid"></div>
+            <div class="balance-deferred-row">
+              <span>Dư nợ trả sau chưa thanh toán</span>
+              <strong id="ovTotalDeferredDebt">0 ₫</strong>
+            </div>
+          </div>
+
+          <!-- Smart Spending / Cashflow Alerts (shown only when triggered) -->
+          <div id="ovSmartAlerts" class="smart-alerts-stack hidden"></div>
+
+          <!-- Monthly Income / Expense / Net -->
+          <div class="kpi-grid">
+            <div class="card kpi-card kpi-income">
+              <span class="kpi-label">Tổng thu</span>
+              <strong class="kpi-val" id="ovMonthIncome">0 ₫</strong>
+            </div>
+            <div class="card kpi-card kpi-expense">
+              <span class="kpi-label">Tổng chi</span>
+              <strong class="kpi-val" id="ovMonthExpense">0 ₫</strong>
+            </div>
+            <div class="card kpi-card kpi-net">
+              <span class="kpi-label">Chênh lệch</span>
+              <strong class="kpi-val" id="ovMonthNet">0 ₫</strong>
+            </div>
+          </div>
+
+          <!-- Dynamic User-Picked Dashboards Container (Empty by default!) -->
+          <div id="ovDashboardsContainer" class="stack-md">
+            <!-- Dashboard 1: Daily Highlights -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovDailyHighlightsCard" data-dashboard-id="daily_highlights">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="daily_highlights" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">Ngày nổi bật</h2>
+                  <span class="section-sub">Chi/Thu nhiều nhất &amp; ít nhất (chạm xem chi tiết)</span>
+                </div>
+              </div>
+              <div class="day-highlights-grid" id="ovDayHighlights"></div>
+              <div id="ovSelectedDayBoxHL" class="selected-day-box hidden"></div>
+            </div>
+
+            <!-- Dashboard 2: Daily Bar Chart & Calendar -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovDailySection" data-dashboard-id="daily_chart">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="daily_chart" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">Biểu đồ theo ngày</h2>
+                  <span class="section-sub">Chạm vào từng ngày để xem chi tiết Thu / Chi</span>
+                </div>
+                <div class="mini-segment" id="ovDailyViewSwitch">
+                  <button type="button" class="mini-seg-btn active" data-daily-view="bar">Cột</button>
+                  <button type="button" class="mini-seg-btn" data-daily-view="calendar">Lịch</button>
+                </div>
+              </div>
+              <div class="daily-mode-row">
+                <div class="filter-pills" id="ovDailyMetricSwitch">
+                  <button type="button" class="filter-pill active" data-daily-metric="both">Chi &amp; Thu</button>
+                  <button type="button" class="filter-pill" data-daily-metric="expense">Chỉ Chi</button>
+                  <button type="button" class="filter-pill" data-daily-metric="income">Chỉ Thu</button>
+                </div>
+              </div>
+              <div id="ovDailyChartWrap" class="chart-wrap"></div>
+              <div id="ovSelectedDayBox" class="selected-day-box hidden"></div>
+            </div>
+
+            <!-- Dashboard 3: Category Breakdown (Donut Chart + Bars) -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovCategoryCard" data-dashboard-id="category_donut">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="category_donut" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <h2 class="section-title" id="ovBreakdownTitle">Chi theo danh mục</h2>
+                <div class="mini-segment" id="ovBreakdownSwitch">
+                  <button type="button" class="mini-seg-btn active" data-breakdown-type="expense">Chi</button>
+                  <button type="button" class="mini-seg-btn" data-breakdown-type="income">Thu</button>
+                </div>
+              </div>
+              <span class="section-sub" id="ovOwnerExpenseSplit"></span>
+              <div id="ovDonutWrap" class="donut-wrap"></div>
+              <div id="ovCategoryBreakdown" class="breakdown-list"></div>
+            </div>
+
+            <!-- Dashboard 4: 6-Month Trend Chart -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovTrend6Card" data-dashboard-id="trend_6m">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="trend_6m" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">Xu hướng 6 tháng</h2>
+                  <span class="section-sub">So sánh Tổng thu &amp; Tổng chi (chạm tháng để xem)</span>
+                </div>
+                <div class="chart-legend-inline">
+                  <span class="legend-dot income">Thu</span>
+                  <span class="legend-dot expense">Chi</span>
+                </div>
+              </div>
+              <div id="ovTrend6Wrap" class="chart-wrap"></div>
+            </div>
+
+            <!-- Dashboard 5: Member Comparison (Thu / Chi per Member) -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovMemberCompareCard" data-dashboard-id="member_compare">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="member_compare" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">So sánh theo thành viên</h2>
+                  <span class="section-sub">Tỷ trọng Thu &amp; Chi của từng người trong tháng</span>
+                </div>
+              </div>
+              <div id="ovMemberCompareWrap" class="stack-sm"></div>
+            </div>
+
+            <!-- Dashboard 6: Payment Channel Mix (Cash vs Deferred) -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovPaymentMixCard" data-dashboard-id="payment_mix">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="payment_mix" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">Cơ cấu kênh chi tiêu</h2>
+                  <span class="section-sub">Tiền mặt / CK so với SPayLater &amp; Thẻ tín dụng</span>
+                </div>
+              </div>
+              <div id="ovPaymentMixWrap" class="stack-sm"></div>
+            </div>
+
+            <!-- Dashboard 7: Weekday Spending Pattern (T2 -> CN) -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovWeekdayCard" data-dashboard-id="weekday_pattern">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="weekday_pattern" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">Thói quen chi theo Thứ</h2>
+                  <span class="section-sub">Ngày nào trong tuần hay chi tiêu nhiều nhất</span>
+                </div>
+                <span class="section-sub" id="ovWeekdayPeakLabel"></span>
+              </div>
+              <div id="ovWeekdayWrap" class="chart-wrap"></div>
+            </div>
+
+            <!-- Dashboard 8: Burn Rate, Savings Rate & Top 5 Biggest Expenses -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovTopExpensesCard" data-dashboard-id="top_expenses">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="top_expenses" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">Tốc độ chi &amp; Top khoản chi lớn</h2>
+                  <span class="section-sub">Trung bình/ngày, tỷ lệ tiết kiệm và 5 khoản chi cao nhất</span>
+                </div>
+              </div>
+              <div id="ovBurnRateGrid" class="burn-grid"></div>
+              <div id="ovTopExpensesList" class="top-exp-list"></div>
+            </div>
+
+            <!-- Dashboard 9: Future 6-Month Cashflow Forecast (Projected Income vs Spending Power) -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovFutureForecastCard" data-dashboard-id="future_forecast">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="future_forecast" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <div>
+                  <h2 class="section-title">Phân tích tương lai (6 tháng tới)</h2>
+                  <span class="section-sub" id="ovForecastSourceSub">Chỉ tính lịch trả sau thực tế + mức chi cố định bạn đặt</span>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label-sm" for="ovForecastLivingInput">Chi sinh hoạt dự kiến / tháng (VND — không tự nhân khoản đột biến)</label>
+                <input type="text" id="ovForecastLivingInput" class="input input-sm" inputmode="numeric" placeholder="0 (chỉ tính lịch trả sau)">
+              </div>
+              <div id="ovForecastVerdict" class="forecast-verdict"></div>
+              <div id="ovForecastKpis" class="burn-grid"></div>
+              <div id="ovForecastChartWrap" class="chart-wrap"></div>
+              <div id="ovForecastTable" class="forecast-table"></div>
+            </div>
+          </div>
+
+          <!-- Monthly Transactions -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <h2 class="section-title">Giao dịch trong tháng</h2>
+              <span class="section-sub" id="ovTxCount">0 mục</span>
+            </div>
+            <div class="filter-pills" id="ovTypeFilter">
+              <button type="button" class="filter-pill active" data-filter="all">Tất cả</button>
+              <button type="button" class="filter-pill" data-filter="expense">Chi</button>
+              <button type="button" class="filter-pill" data-filter="income">Thu</button>
+              <button type="button" class="filter-pill" data-filter="transfer">Chuyển nhau</button>
+              <button type="button" class="filter-pill" data-filter="bill_pay">Trả nợ</button>
+            </div>
+            <div id="ovTxList" class="tx-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: TRẢ SAU ==================== -->
+      <section class="tab-panel" id="tab-deferred" data-tab="deferred" aria-label="Trả sau">
+        <div class="stack-md">
+          <!-- Channel Debt Summary Cards -->
+          <div id="deferredChannelCards" class="stack-sm"></div>
+
+          <!-- 12-Month Billing Schedule -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Lịch sao kê 12 tháng</h2>
+                <span class="section-sub">Chạm từng tháng để xem chi tiết &amp; trả nợ</span>
+              </div>
+              <div class="schedule-controls">
+                <select id="deferredChannelFilter" class="input input-sm" aria-label="Lọc theo kênh trả sau">
+                  <option value="all">Tất cả kênh</option>
+                </select>
+              </div>
+            </div>
+            <div id="schedule12List" class="schedule-list"></div>
+          </div>
+
+          <!-- Installment Interest Calculator -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Máy tính lãi góp</h2>
+                <span class="section-sub">Công thức: gốc / kỳ + gốc × lãi/tháng</span>
+              </div>
+            </div>
+
+            <div class="stack-sm" id="calcForm">
+              <div class="field">
+                <label class="field-label-sm" for="calcAmount">Số tiền mua (VND)</label>
+                <input type="text" id="calcAmount" class="input" inputmode="numeric" placeholder="Ví dụ: 5.000.000">
+              </div>
+
+              <div class="grid-2">
+                <div class="field">
+                  <label class="field-label-sm" for="calcChannel">Kênh áp dụng</label>
+                  <select id="calcChannel" class="input"></select>
+                </div>
+                <div class="field">
+                  <label class="field-label-sm" for="calcDate">Ngày mua dự kiến</label>
+                  <input type="date" id="calcDate" class="input">
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="field">
+                  <label class="field-label-sm" for="calcInstallments">Số kỳ (tháng)</label>
+                  <input type="number" id="calcInstallments" class="input" inputmode="numeric" min="1" max="60" value="6">
+                </div>
+                <div class="field">
+                  <label class="field-label-sm" for="calcRatePct">Lãi suất / tháng (%)</label>
+                  <input type="text" id="calcRatePct" class="input" inputmode="decimal" value="2.95">
+                </div>
+              </div>
+
+              <div class="quick-terms" id="calcQuickTerms">
+                <button type="button" class="chip-sm" data-term="1">1T</button>
+                <button type="button" class="chip-sm" data-term="3">3T</button>
+                <button type="button" class="chip-sm" data-term="6">6T</button>
+                <button type="button" class="chip-sm" data-term="9">9T</button>
+                <button type="button" class="chip-sm" data-term="12">12T</button>
+                <button type="button" class="chip-sm" id="btnCalcZeroRate">0% lãi</button>
+              </div>
+
+              <div class="calc-result" id="calcResult"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: SETTING ==================== -->
+      <section class="tab-panel" id="tab-settings" data-tab="settings" aria-label="Cài đặt">
+        <div class="stack-md">
+          <!-- Theme Color (Per-Device, Collapsed by Default) -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Màu giao diện</h2>
+                <span class="section-sub">Lưu riêng trên từng máy</span>
+              </div>
+              <button type="button" class="color-collapse-btn" id="btnToggleAppColorPicker" aria-expanded="false">
+                <span class="color-collapse-dot" id="appColorPreviewDot"></span>
+                <span id="appColorToggleLabel">Chọn màu ▾</span>
+              </button>
+            </div>
+            <div id="appCustomColorPicker" class="hidden"></div>
+          </div>
+
+          <!-- Fixed Monthly Income & Spending Alert Settings -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Thu nhập cố định &amp; Cảnh báo</h2>
+                <span class="section-sub">Dùng để cảnh báo quá tay &amp; dự báo tương lai 6 tháng</span>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label class="field-label-sm" for="cfgFixedIncome">Thu nhập cố định / tháng</label>
+                <input type="text" id="cfgFixedIncome" class="input" inputmode="numeric" placeholder="0">
+              </div>
+              <div class="field">
+                <label class="field-label-sm" for="cfgFixedExpense">Chi sinh hoạt dự kiến / tháng</label>
+                <input type="text" id="cfgFixedExpense" class="input" inputmode="numeric" placeholder="0">
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label-sm" for="cfgWarnPct">Cảnh báo khi chi vượt (% thu nhập)</label>
+              <input type="number" id="cfgWarnPct" class="input" inputmode="numeric" min="10" max="100" value="80">
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btnSaveBudgetPlan">Lưu kế hoạch</button>
+            </div>
+          </div>
+
+          <!-- Members & Initial Balances -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <h2 class="section-title">Thành viên &amp; Số dư đầu kỳ</h2>
+              <button type="button" class="btn btn-sm btn-primary" id="btnAddMember">+ Thêm người</button>
+            </div>
+            <p class="helper-text">Tự thêm thành viên, đặt tên và nhập số dư tiền mặt / CK ban đầu cho từng người.</p>
+            <div id="settingsMemberList" class="manage-list"></div>
+          </div>
+
+          <!-- Categories Management (Separated Expense vs Income) -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <h2 class="section-title">Danh mục Chi &amp; Thu</h2>
+              <button type="button" class="btn btn-sm btn-primary" id="btnAddCategory">+ Thêm mục Chi</button>
+            </div>
+            <div class="cat-type-tabs" id="settingsCatTypeTabs" role="tablist">
+              <button type="button" class="cat-tab-btn active" data-settings-cat-type="expense">
+                Danh mục Chi <span class="cat-tab-count" id="countCatExpense">0</span>
+              </button>
+              <button type="button" class="cat-tab-btn" data-settings-cat-type="income">
+                Danh mục Thu <span class="cat-tab-count" id="countCatIncome">0</span>
+              </button>
+            </div>
+            <div id="settingsCategoryList" class="manage-list"></div>
+          </div>
+
+          <!-- Unified Payment Methods (Channels + Default Shortcut merged into 1 list) -->
+          <div class="card stack-sm">
+            <div class="section-header">
+              <h2 class="section-title">Phương thức thanh toán</h2>
+              <button type="button" class="btn btn-sm btn-primary" id="btnAddPayItem">+ Thêm</button>
+            </div>
+            <div id="settingsChannelList" class="manage-list"></div>
+          </div>
+
+          <!-- Local Backup Export -->
+          <div class="card stack-sm">
+            <h2 class="section-title">Sao lưu cục bộ</h2>
+            <p class="helper-text">Tải bản sao lưu JSON toàn bộ dữ liệu hiện tại về máy (không tự gửi ra ngoài).</p>
+            <button type="button" class="btn btn-secondary" id="btnExportBackup">Tải file sao lưu JSON</button>
+          </div>
+
+          <!-- Connection & Sharing Settings (Google Sheets Mode) -->
+          <div class="card stack-sm" id="settingsSheetsCard">
+            <h2 class="section-title">Data cá nhân &amp; Chia sẻ</h2>
+            <p class="helper-text">
+              Mỗi người sở hữu 1 Google Sheet riêng trên Drive cá nhân. Link và PIN mặc định được che đi để tránh lộ màn hình.
+            </p>
+            <div class="field">
+              <label class="field-label-sm" for="cfgApiUrl">Web App URL (/exec) của sổ này</label>
+              <div class="input-secret-wrap">
+                <input
+                  type="password"
+                  id="cfgApiUrl"
+                  class="input"
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  autocomplete="off"
+                >
+                <button type="button" class="secret-eye-btn" id="btnToggleUrlMask" aria-label="Hiện hoặc ẩn đường dẫn" title="Ẩn / Hiện link"></button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label-sm" for="cfgApiPin">Mã PIN phiên hiện tại (APP_PIN)</label>
+              <div class="input-secret-wrap">
+                <input
+                  type="password"
+                  id="cfgApiPin"
+                  class="input"
+                  inputmode="numeric"
+                  placeholder="Nhập mã PIN"
+                  autocomplete="off"
+                >
+                <button type="button" class="secret-eye-btn" id="btnTogglePinMask" aria-label="Hiện hoặc ẩn mã PIN" title="Ẩn / Hiện PIN"></button>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" id="btnSaveConnection">Lưu &amp; Đồng bộ</button>
+              <button type="button" class="btn btn-secondary" id="btnCopyShareLink">Chia sẻ dùng chung</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-secondary" id="btnChangePin">Đổi mã PIN</button>
+              <button type="button" class="btn btn-secondary" id="btnLockFromSettings">Khóa ngay</button>
+              <button type="button" class="btn btn-ghost-danger" id="btnClearConnection">Đổi sổ / Xóa</button>
+            </div>
+          </div>
+
+          <!-- Firebase Realtime Connection & Sharing Settings (Cloud Data Mode) -->
+          <div class="card stack-sm hidden" id="settingsFirebaseCard">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Cloud Data &amp; Chia sẻ</h2>
+                <span class="section-sub" id="fbAccountEmail">Đã kết nối</span>
+              </div>
+              <span class="badge badge-income">Realtime</span>
+            </div>
+            <p class="helper-text">
+              Dữ liệu tự động đồng bộ tức thì giữa các máy trong cùng sổ. Gửi link chia sẻ hoặc mã mời cho người thân để dùng chung.
+            </p>
+            <div class="fb-invite-box">
+              <div>
+                <span class="field-label-sm">Mã mời vào sổ này</span>
+                <strong class="fb-invite-code" id="fbInviteCode">------</strong>
+              </div>
+              <div class="btn-row" style="flex:0 0 auto">
+                <button type="button" class="btn btn-sm btn-primary" id="btnFbShareBook">Chia sẻ sổ</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnFbRegenInvite">Đổi mã</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label-sm" for="fbJoinCodeInput">Tham gia sổ khác bằng mã mời</label>
+              <div class="btn-row">
+                <input type="text" id="fbJoinCodeInput" class="input" maxlength="12" placeholder="Nhập mã mời 6 ký tự">
+                <button type="button" class="btn btn-secondary" id="btnFbJoinBook" style="flex:0 0 auto">Tham gia</button>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-ghost-danger" id="btnFbSignOut">Đăng xuất / Đổi chế độ</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="Điều hướng chính">
+      <button type="button" class="nav-item active" data-target="entry">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M12 8v8"></path>
+          <path d="M8 12h8"></path>
+        </svg>
+        <span>Nhập</span>
+      </button>
+      <button type="button" class="nav-item" data-target="overview">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 3v18h18"></path>
+          <path d="M18 17V9"></path>
+          <path d="M13 17V5"></path>
+          <path d="M8 17v-3"></path>
+        </svg>
+        <span>Tổng quan</span>
+      </button>
+      <button type="button" class="nav-item" data-target="deferred">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+          <path d="M2 10h20"></path>
+        </svg>
+        <span>Trả sau</span>
+      </button>
+      <button type="button" class="nav-item" data-target="settings">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>Setting</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Generic Bottom-Sheet Modal -->
+  <div class="modal-backdrop hidden" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modalTitle">Biểu mẫu</h3>
+        <button type="button" class="icon-btn-sm" id="btnCloseModal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Custom Confirm Dialog (replaces ugly browser confirm()) -->
+  <div class="confirm-backdrop hidden" id="confirmBackdrop" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <div class="confirm-card">
+      <div class="confirm-icon" id="confirmIcon" aria-hidden="true">!</div>
+      <h3 class="confirm-title" id="confirmTitle">Xác nhận</h3>
+      <p class="confirm-message" id="confirmMessage"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-secondary" id="btnConfirmCancel">Hủy</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmOk">Xóa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="./firebase-config.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>
