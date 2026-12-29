@@ -1,0 +1,41 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      "firestore.rules",
+      "Code.gs",
+      "CLAUDE.md",
+      "CONTEXT.md",
+      "**/.*",
+      "**/node_modules/**",
+      ".github/**",
+      "backup*.json",
+      "*.xlsx",
+      "*.csv"
+    ],
+    "headers": [
+      {
+        "source": "/@(sw.js|index.html|app.js|styles.css|firebase-config.js|firebase-adapter.js|manifest.json)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "cleanUrls": true,
+    "trailingSlash": false
+  }
+}

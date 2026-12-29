@@ -1,0 +1,31 @@
+name: Deploy Chi tieu Pupi to Firebase Hosting
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy_live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Firebase deploy secret
+        id: check_secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHI_TIEU_PUPI }}
+        run: |
+          if [ -n "$SA" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Secret FIREBASE_SERVICE_ACCOUNT_CHI_TIEU_PUPI is not configured yet."
+          fi
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        if: steps.check_secret.outputs.ready == 'true'
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHI_TIEU_PUPI }}
+          channelId: live
+          projectId: chi-tieu-pupi
