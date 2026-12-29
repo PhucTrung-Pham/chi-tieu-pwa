@@ -89,9 +89,9 @@ function genId(prefix) {
 function genInviteCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
-  const bytes = new Uint8Array(6);
+  const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     out += chars[bytes[i] % chars.length];
   }
   return out;
@@ -146,8 +146,33 @@ export async function initFirebase(configObj) {
     appInstance = s.initializeApp(configObj);
   }
   auth = s.getAuth(appInstance);
-  db = s.getFirestore(appInstance);
+  try {
+    await s.setPersistence(auth, s.browserLocalPersistence);
+  } catch (_) {
+    // Fallback gracefully if browser restricts persistent storage
+  }
+  if (!db) {
+    try {
+      db = s.initializeFirestore(appInstance, {
+        localCache: s.persistentLocalCache({
+          tabManager: s.persistentMultipleTabManager()
+        })
+      });
+    } catch (_) {
+      db = s.getFirestore(appInstance);
+    }
+  }
   return { auth, db };
+}
+
+export function getCurrentUserSummary() {
+  const user = auth ? auth.currentUser : null;
+  if (!user) return null;
+  return {
+    uid: user.uid,
+    email: user.email || '',
+    displayName: user.displayName || ''
+  };
 }
 
 export async function waitForAuthUser() {
@@ -362,6 +387,7 @@ export async function joinBookByInviteCode(rawCode) {
   const bookRef = s.doc(db, 'books', targetBookId);
   await s.updateDoc(bookRef, {
     memberUids: s.arrayUnion(user.uid),
+    lastJoinCode: code,
     updatedAt: new Date().toISOString().slice(0, 19)
   });
 
@@ -370,6 +396,26 @@ export async function joinBookByInviteCode(rawCode) {
   activeInviteCode = bookSnap.exists() ? bookSnap.data().inviteCode || code : code;
   activeOwnerUid = bookSnap.exists() ? bookSnap.data().ownerUid || '' : '';
   return activeBookId;
+}
+
+export async function disableInviteCode() {
+  const s = await loadSdk();
+  const user = auth && auth.currentUser;
+  if (!user || !activeBookId) throw new Error('Chưa kết nối sổ Firebase.');
+
+  const oldCode = activeInviteCode;
+  const nowStr = new Date().toISOString().slice(0, 19);
+  const batch = s.writeBatch(db);
+  if (oldCode) {
+    batch.delete(s.doc(db, 'invites', oldCode));
+  }
+  batch.update(s.doc(db, 'books', activeBookId), {
+    inviteCode: '',
+    updatedAt: nowStr
+  });
+  await batch.commit();
+  activeInviteCode = '';
+  return '';
 }
 
 export async function regenerateInviteCode() {

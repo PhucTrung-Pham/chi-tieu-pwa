@@ -3764,3 +3764,27 @@ button {
     transform: none !important;
   }
 }
+
+
+/* Persisted Google Session Pill on Lock Screen */
+.fb-saved-account {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--income-soft);
+  color: var(--income);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.fb-saved-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--income);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.22);
+  flex-shrink: 0;
+}

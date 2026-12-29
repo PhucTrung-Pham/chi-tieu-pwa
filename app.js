@@ -881,12 +881,15 @@
         $('fbLockInviteInput').value = state.pendingFbInvite;
       }
       $('lockSubtitle').textContent = hasCfg
-        ? 'Chi tiêu Pupi — Cloud Data: Đăng nhập Google 1 chạm & đồng bộ tức thì'
+        ? 'Chi tiêu Pupi — Cloud Data: Đăng nhập Google 1 chạm & tự động lưu phiên'
         : 'Chi tiêu Pupi — Dán cấu hình Cloud Data lần đầu để bật đăng nhập Google 1 chạm';
+      updateFbLockSessionUI();
       if (hasCfg) {
-        prewarmFirebase().catch(() => {
-          // Will surface cleanly if user clicks Sign In
-        });
+        prewarmFirebase()
+          .then(() => updateFbLockSessionUI())
+          .catch(() => {
+            // Will surface cleanly if user clicks Sign In
+          });
       }
     } else {
       const savedUrl = getSavedApiUrl();
@@ -961,6 +964,30 @@
     });
   }
 
+  function updateFbLockSessionUI() {
+    const savedBox = $('fbSavedAccountBox');
+    const savedText = $('fbSavedAccountText');
+    const switchBtn = $('btnFbSwitchAccount');
+    const signBtn = $('btnFbGoogleSignIn');
+    if (!savedBox || !signBtn) return;
+
+    const user = fbAdapter && typeof fbAdapter.getCurrentUserSummary === 'function' ? fbAdapter.getCurrentUserSummary() : null;
+    if (user && (user.email || user.displayName)) {
+      savedBox.classList.remove('hidden');
+      if (savedText) savedText.textContent = 'Đã lưu đăng nhập: ' + (user.email || user.displayName);
+      if (switchBtn) switchBtn.classList.remove('hidden');
+      if (!signBtn.disabled) {
+        signBtn.querySelector('span').textContent = 'Mở lại sổ ngay';
+      }
+    } else {
+      savedBox.classList.add('hidden');
+      if (switchBtn) switchBtn.classList.add('hidden');
+      if (!signBtn.disabled) {
+        signBtn.querySelector('span').textContent = 'Đăng nhập bằng Google';
+      }
+    }
+  }
+
   async function handleFirebaseGoogleSignIn() {
     const cfg = getFirebaseConfig();
     if (!cfg) {
@@ -972,8 +999,26 @@
     const btn = $('btnFbGoogleSignIn');
     const inviteCode = ($('fbLockInviteInput').value || '').trim().toUpperCase();
     btn.disabled = true;
-    btn.querySelector('span').textContent = 'Đang mở đăng nhập Google...';
     $('fbLockError').classList.add('hidden');
+
+    // If Firebase already has a persisted Google login on this device, unlock instantly in 0ms without re-auth!
+    const existing = fbAdapter && typeof fbAdapter.getCurrentUserSummary === 'function' ? fbAdapter.getCurrentUserSummary() : null;
+    if (existing && fbInitialized) {
+      btn.querySelector('span').textContent = 'Đang mở sổ của bạn...';
+      try {
+        await finishFirebaseUnlock(inviteCode);
+        showToast('Đã mở lại phiên Cloud Data đã lưu!', 'success');
+        return;
+      } catch (err) {
+        showFbLockError(err && err.message ? err.message : 'Không thể mở sổ đã lưu.');
+        return;
+      } finally {
+        btn.disabled = false;
+        updateFbLockSessionUI();
+      }
+    }
+
+    btn.querySelector('span').textContent = 'Đang mở đăng nhập Google...';
 
     try {
       sessionStorage.setItem('ct_fb_redirect_pending', '1');
@@ -1019,7 +1064,7 @@
     } finally {
       if (!isRedirecting) {
         btn.disabled = false;
-        btn.querySelector('span').textContent = 'Đăng nhập bằng Google';
+        updateFbLockSessionUI();
       }
     }
   }
@@ -4708,8 +4753,14 @@
     if (isFb && fbAdapter) {
       const info = fbAdapter.getActiveSessionInfo();
       $('fbAccountEmail').textContent = info.email || info.displayName || 'Đã đăng nhập Google';
-      $('fbInviteCode').textContent = info.inviteCode || '------';
+      const hasInvite = Boolean(info.inviteCode);
+      $('fbInviteCode').textContent = hasInvite ? info.inviteCode : 'Đã khóa chia sẻ';
+      $('btnFbShareBook').classList.toggle('hidden', !hasInvite);
       $('btnFbRegenInvite').classList.toggle('hidden', !info.isOwner);
+      $('btnFbRegenInvite').textContent = hasInvite ? 'Đổi mã' : 'Tạo mã mời';
+      if ($('btnFbDisableInvite')) {
+        $('btnFbDisableInvite').classList.toggle('hidden', !info.isOwner || !hasInvite);
+      }
     } else {
       const conn = getConnectionConfig();
       $('cfgApiUrl').value = conn.url;
@@ -5687,26 +5738,57 @@
     });
 
     $('btnFbGoogleSignIn').addEventListener('click', handleFirebaseGoogleSignIn);
+    if ($('btnFbSwitchAccount')) {
+      $('btnFbSwitchAccount').addEventListener('click', async () => {
+        if (fbAdapter) await fbAdapter.signOutFirebase();
+        localStorage.removeItem(STORAGE_KEYS.FB_BOOK_ID);
+        localStorage.removeItem(STORAGE_KEYS.CACHE);
+        updateFbLockSessionUI();
+        showToast('Đã đăng xuất tài khoản cũ. Bấm Đăng nhập bằng Google để chọn Gmail khác.', 'success');
+      });
+    }
     $('btnOpenFbGuide').addEventListener('click', openFbGuideModal);
 
     // Firebase Settings Card Events
     $('btnFbShareBook').addEventListener('click', openFbShareBookModal);
     $('btnFbRegenInvite').addEventListener('click', async () => {
+      const info = fbAdapter ? fbAdapter.getActiveSessionInfo() : {};
       const ok = await showConfirmModal({
-        title: 'Đổi mã mời mới?',
-        message: 'Mã mời cũ sẽ ngừng hoạt động. Các thành viên đã vào sổ vẫn tiếp tục dùng bình thường.',
-        confirmText: 'Đổi mã',
+        title: info.inviteCode ? 'Đổi mã mời mới?' : 'Tạo mã mời chia sẻ sổ?',
+        message: info.inviteCode
+          ? 'Mã mời cũ sẽ ngừng hoạt động ngay lập tức. Các thành viên đã vào sổ vẫn tiếp tục dùng bình thường.'
+          : 'Tạo mã mời bảo mật 8 ký tự để gửi cho người thân vào dùng chung sổ này.',
+        confirmText: info.inviteCode ? 'Đổi mã' : 'Tạo mã mời',
         danger: false
       });
       if (!ok || !fbAdapter) return;
       try {
         const newCode = await fbAdapter.regenerateInviteCode();
-        $('fbInviteCode').textContent = newCode;
+        renderSettings();
         showToast('Đã tạo mã mời mới: ' + newCode, 'success');
       } catch (err) {
         showToast(err.message || 'Không thể đổi mã mời.', 'error');
       }
     });
+
+    if ($('btnFbDisableInvite')) {
+      $('btnFbDisableInvite').addEventListener('click', async () => {
+        const ok = await showConfirmModal({
+          title: 'Khóa mã mời hiện tại?',
+          message: 'Không ai có thể dùng mã mời để tham gia thêm vào sổ này cho tới khi bạn chủ động tạo mã mới. Các thành viên hiện tại vẫn dùng bình thường.',
+          confirmText: 'Khóa mã mời',
+          danger: true
+        });
+        if (!ok || !fbAdapter) return;
+        try {
+          await fbAdapter.disableInviteCode();
+          renderSettings();
+          showToast('Đã khóa chia sẻ mã mời — sổ hoàn toàn riêng tư!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Không thể khóa mã mời.', 'error');
+        }
+      });
+    }
 
     $('btnFbJoinBook').addEventListener('click', async () => {
       const code = ($('fbJoinCodeInput').value || '').trim().toUpperCase();
@@ -5734,9 +5816,10 @@
       if (!ok) return;
       if (fbAdapter) await fbAdapter.signOutFirebase();
       localStorage.removeItem(STORAGE_KEYS.FB_BOOK_ID);
+      localStorage.removeItem(STORAGE_KEYS.CACHE);
       state.data = cloneDefaultData();
       renderAll();
-      renderLockScreen('Đã đăng xuất tài khoản Google.');
+      renderLockScreen('Đã đăng xuất và xóa cache dữ liệu khỏi thiết bị này.');
     });
 
     // Lock Screen Events
@@ -6476,6 +6559,11 @@
 
     if (getFirebaseConfig()) {
       (async () => {
+        const btn = $('btnFbGoogleSignIn');
+        if (savedMode === 'firebase' && !redirectPending && btn) {
+          btn.disabled = true;
+          btn.querySelector('span').textContent = 'Đang khôi phục phiên Google...';
+        }
         try {
           const adapter = await prewarmFirebase();
           if (!adapter) return;
@@ -6495,6 +6583,8 @@
               }
               return;
             }
+          } else {
+            await adapter.waitForAuthUser();
           }
           if (redirectPending) {
             try {
@@ -6502,26 +6592,23 @@
             } catch (_) {
               // ignore
             }
-            const btn = $('btnFbGoogleSignIn');
-            if (btn) {
-              btn.disabled = false;
-              btn.querySelector('span').textContent = 'Đăng nhập bằng Google';
-            }
+            if (btn) btn.disabled = false;
+            updateFbLockSessionUI();
             showFbLockError(
               'Trình duyệt đang chặn lưu phiên đăng nhập chuyển hướng (third-party cookies). Hãy bấm Đăng nhập bằng Google lại hoặc mở app trực tiếp trên Chrome / Safari.'
             );
+          } else {
+            if (btn) btn.disabled = false;
+            updateFbLockSessionUI();
           }
         } catch (err) {
+          if (btn) btn.disabled = false;
+          updateFbLockSessionUI();
           if (redirectPending) {
             try {
               sessionStorage.removeItem('ct_fb_redirect_pending');
             } catch (_) {
               // ignore
-            }
-            const btn = $('btnFbGoogleSignIn');
-            if (btn) {
-              btn.disabled = false;
-              btn.querySelector('span').textContent = 'Đăng nhập bằng Google';
             }
             showFbLockError(err && err.message ? err.message : 'Đăng nhập Google thất bại.');
           }

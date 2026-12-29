@@ -85,6 +85,11 @@
           <button type="button" class="btn btn-secondary btn-sm btn-block" id="btnSaveFbConfig">Lưu cấu hình Firebase</button>
         </div>
 
+        <div id="fbSavedAccountBox" class="fb-saved-account hidden">
+          <span class="fb-saved-dot" aria-hidden="true"></span>
+          <span id="fbSavedAccountText">Đã lưu phiên đăng nhập Google</span>
+        </div>
+
         <div class="field">
           <label class="field-label-sm" for="fbLockInviteInput">Mã mời dùng chung (bỏ trống nếu mở sổ riêng)</label>
           <input
@@ -92,7 +97,7 @@
             id="fbLockInviteInput"
             class="input"
             maxlength="12"
-            placeholder="Ví dụ: AB12CD (không bắt buộc)"
+            placeholder="Ví dụ: AB12CD34 (không bắt buộc)"
             autocomplete="off"
           >
         </div>
@@ -110,6 +115,7 @@
         </button>
 
         <div class="lock-footer-actions">
+          <button type="button" class="btn-link hidden" id="btnFbSwitchAccount">Đổi tài khoản Google</button>
           <button type="button" class="btn-link" id="btnToggleFbConfig">Cấu hình Firebase</button>
           <button type="button" class="btn-link" id="btnOpenFbGuide">Hướng dẫn bật Firebase</button>
         </div>
@@ -813,22 +819,23 @@
               <span class="badge badge-income">Realtime</span>
             </div>
             <p class="helper-text">
-              Dữ liệu tự động đồng bộ tức thì giữa các máy trong cùng sổ. Gửi link chia sẻ hoặc mã mời cho người thân để dùng chung.
+              Dữ liệu cách ly riêng từng sổ bằng Firestore Security Rules, tự động lưu đăng nhập trên thiết bị này &amp; đồng bộ tức thì kể cả khi mạng chập chờn.
             </p>
             <div class="fb-invite-box">
               <div>
                 <span class="field-label-sm">Mã mời vào sổ này</span>
-                <strong class="fb-invite-code" id="fbInviteCode">------</strong>
+                <strong class="fb-invite-code" id="fbInviteCode">--------</strong>
               </div>
               <div class="btn-row" style="flex:0 0 auto">
                 <button type="button" class="btn btn-sm btn-primary" id="btnFbShareBook">Chia sẻ sổ</button>
                 <button type="button" class="btn btn-sm btn-secondary" id="btnFbRegenInvite">Đổi mã</button>
+                <button type="button" class="btn btn-sm btn-ghost-danger" id="btnFbDisableInvite">Khóa mã</button>
               </div>
             </div>
             <div class="field">
               <label class="field-label-sm" for="fbJoinCodeInput">Tham gia sổ khác bằng mã mời</label>
               <div class="btn-row">
-                <input type="text" id="fbJoinCodeInput" class="input" maxlength="12" placeholder="Nhập mã mời 6 ký tự">
+                <input type="text" id="fbJoinCodeInput" class="input" maxlength="12" placeholder="Nhập mã mời (6-8 ký tự)">
                 <button type="button" class="btn btn-secondary" id="btnFbJoinBook" style="flex:0 0 auto">Tham gia</button>
               </div>
             </div>

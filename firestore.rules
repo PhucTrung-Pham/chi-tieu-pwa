@@ -1,55 +1,592 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Chi tiêu Pupi (Personal Finance PWA)
+// ===============================================================
+//
+// Collection: /books/{bookId}
+// Document ID: generated string (e.g., "book_<ts>_<rand>")
+// Fields:
+//   - ownerUid: string (required, immutable, 1..128 chars) - UID of book owner
+//   - memberUids: list<string> (required, 1..10 unique UIDs, always contains ownerUid)
+//   - inviteCode: string (required, "" or 6..12 chars) - active invite code
+//   - lastJoinCode: string (optional, <= 12 chars) - proof of inviteCode on member join
+//   - config: map (required) - book settings:
+//       * initBalanceHusband: int (-10^12 .. 10^12)
+//       * initBalanceWife: int (-10^12 .. 10^12)
+//       * displayCurrency: string (1..8 chars)
+//       * fixedMonthlyIncome: int (0 .. 10^12)
+//       * fixedMonthlyExpense: int (0 .. 10^12)
+//       * budgetWarnPct: int (10 .. 100)
+//       * updatedAt: string (<= 32 chars)
+//   - createdAt: string (required, immutable, 1..32 chars) - ISO timestamp string
+//   - updatedAt: string (required, 1..32 chars) - ISO timestamp string
+//
+// Subcollection: /books/{bookId}/transactions/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - date: string (required, <= 16 chars)
+//   - type: string (required, in ['expense', 'income', 'transfer', 'bill_pay'])
+//   - amount: int (required, 0 .. 10^12)
+//   - owner: string (required, <= 80 chars)
+//   - toOwner: string (required, <= 80 chars)
+//   - categoryId: string (required, <= 80 chars)
+//   - methodId: string (required, <= 80 chars)
+//   - channel: string (required, <= 80 chars)
+//   - installments: int (required, 1 .. 60)
+//   - monthlyRate: number (required, 0 .. 1)
+//   - firstBillMonth: string (required, <= 16 chars)
+//   - lastBillMonth: string (required, <= 16 chars)
+//   - monthlyPayment: int (required, 0 .. 10^12)
+//   - note: string (required, <= 300 chars)
+//   - billMonthRef: string (required, <= 16 chars)
+//   - createdAt: string (required, <= 32 chars)
+//
+// Subcollection: /books/{bookId}/categories/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - name: string (required, 1..80 chars)
+//   - type: string (required, in ['expense', 'income'])
+//   - active: bool (required)
+//   - color: string (required, <= 16 chars)
+//
+// Subcollection: /books/{bookId}/channels/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - name: string (required, 1..80 chars)
+//   - kind: string (required, in ['cash', 'spaylater', 'credit_card', 'other'])
+//   - owner: string (required, <= 80 chars)
+//   - creditLimit: int (required, 0 .. 10^12)
+//   - cutoffDay: int (required, 0 .. 31)
+//   - dueMonthOffset: int (required, 0 .. 3)
+//   - defaultRate1m: number (required, 0 .. 1)
+//   - defaultRateMulti: number (required, 0 .. 1)
+//
+// Subcollection: /books/{bookId}/paymentMethods/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - label: string (required, 1..60 chars)
+//   - channelId: string (required, <= 80 chars)
+//   - installments: int (required, 1 .. 60)
+//   - rateMode: string (required, in ['zero', 'default', 'custom'])
+//   - customRate: number (required, 0 .. 1)
+//
+// Subcollection: /books/{bookId}/members/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - name: string (required, 1..60 chars)
+//   - initBalance: int (required, -10^12 .. 10^12)
+//   - active: bool (required)
+//   - color: string (required, <= 16 chars)
+//
+// Collection: /invites/{code}
+// Document ID: invite code (6..12 chars)
+// Fields (no PII or financial data):
+//   - bookId: string (required, 1..80 chars, no '/')
+//   - ownerUid: string (required, 1..128 chars, must match book owner)
+//   - createdAt: string (required, 1..32 chars)
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // -----------------------------------------------------------
+    // Core Auth & Membership Helpers
+    // -----------------------------------------------------------
+
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isValidUid(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128;
     }
 
     function isBookMember(bookId) {
-      return isSignedIn() &&
-        request.auth.uid in get(/databases/$(database)/documents/books/$(bookId)).data.memberUids;
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/books/$(bookId))
+        && request.auth.uid in get(/databases/$(database)/documents/books/$(bookId)).data.memberUids;
     }
+
+    // Deep inspection of memberUids list (1..10 unique valid UID strings)
+    function isValidMemberUids(uids) {
+      return uids is list
+        && uids.size() >= 1
+        && uids.size() <= 10
+        && uids.size() == uids.toSet().size()
+        && isValidUid(uids[0])
+        && (uids.size() < 2 || isValidUid(uids[1]))
+        && (uids.size() < 3 || isValidUid(uids[2]))
+        && (uids.size() < 4 || isValidUid(uids[3]))
+        && (uids.size() < 5 || isValidUid(uids[4]))
+        && (uids.size() < 6 || isValidUid(uids[5]))
+        && (uids.size() < 7 || isValidUid(uids[6]))
+        && (uids.size() < 8 || isValidUid(uids[7]))
+        && (uids.size() < 9 || isValidUid(uids[8]))
+        && (uids.size() < 10 || isValidUid(uids[9]));
+    }
+
+    function isValidInviteCodeField(code) {
+      return code is string && (code == '' || (code.size() >= 6 && code.size() <= 12));
+    }
+
+    // -----------------------------------------------------------
+    // Domain Validators (Called in BOTH create and update)
+    // -----------------------------------------------------------
+
+    function isValidBookConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasOnly([
+          'initBalanceHusband',
+          'initBalanceWife',
+          'displayCurrency',
+          'fixedMonthlyIncome',
+          'fixedMonthlyExpense',
+          'budgetWarnPct',
+          'updatedAt'
+        ])
+        && cfg.keys().hasAll([
+          'initBalanceHusband',
+          'initBalanceWife',
+          'displayCurrency',
+          'fixedMonthlyIncome',
+          'fixedMonthlyExpense',
+          'budgetWarnPct',
+          'updatedAt'
+        ])
+        && cfg.initBalanceHusband is int
+        && cfg.initBalanceHusband >= -1000000000000
+        && cfg.initBalanceHusband <= 1000000000000
+        && cfg.initBalanceWife is int
+        && cfg.initBalanceWife >= -1000000000000
+        && cfg.initBalanceWife <= 1000000000000
+        && cfg.displayCurrency is string
+        && cfg.displayCurrency.size() >= 1
+        && cfg.displayCurrency.size() <= 8
+        && cfg.fixedMonthlyIncome is int
+        && cfg.fixedMonthlyIncome >= 0
+        && cfg.fixedMonthlyIncome <= 1000000000000
+        && cfg.fixedMonthlyExpense is int
+        && cfg.fixedMonthlyExpense >= 0
+        && cfg.fixedMonthlyExpense <= 1000000000000
+        && cfg.budgetWarnPct is int
+        && cfg.budgetWarnPct >= 10
+        && cfg.budgetWarnPct <= 100
+        && cfg.updatedAt is string
+        && cfg.updatedAt.size() <= 32;
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasOnly([
+          'ownerUid',
+          'memberUids',
+          'inviteCode',
+          'lastJoinCode',
+          'config',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'ownerUid',
+          'memberUids',
+          'inviteCode',
+          'config',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidUid(data.ownerUid)
+        && isValidMemberUids(data.memberUids)
+        && data.ownerUid in data.memberUids
+        && isValidInviteCodeField(data.inviteCode)
+        && (!('lastJoinCode' in data) || (data.lastJoinCode is string && data.lastJoinCode.size() <= 12))
+        && isValidBookConfig(data.config)
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 32
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 1
+        && data.updatedAt.size() <= 32;
+    }
+
+    function isValidTransaction(data, docId) {
+      return data.keys().hasOnly([
+          'id',
+          'date',
+          'type',
+          'amount',
+          'owner',
+          'toOwner',
+          'categoryId',
+          'methodId',
+          'channel',
+          'installments',
+          'monthlyRate',
+          'firstBillMonth',
+          'lastBillMonth',
+          'monthlyPayment',
+          'note',
+          'billMonthRef',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'date',
+          'type',
+          'amount',
+          'owner',
+          'toOwner',
+          'categoryId',
+          'methodId',
+          'channel',
+          'installments',
+          'monthlyRate',
+          'firstBillMonth',
+          'lastBillMonth',
+          'monthlyPayment',
+          'note',
+          'billMonthRef',
+          'createdAt'
+        ])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.date is string
+        && data.date.size() <= 16
+        && data.type in ['expense', 'income', 'transfer', 'bill_pay']
+        && data.amount is int
+        && data.amount >= 0
+        && data.amount <= 1000000000000
+        && data.owner is string
+        && data.owner.size() <= 80
+        && data.toOwner is string
+        && data.toOwner.size() <= 80
+        && data.categoryId is string
+        && data.categoryId.size() <= 80
+        && data.methodId is string
+        && data.methodId.size() <= 80
+        && data.channel is string
+        && data.channel.size() <= 80
+        && data.installments is int
+        && data.installments >= 1
+        && data.installments <= 60
+        && data.monthlyRate is number
+        && data.monthlyRate >= 0
+        && data.monthlyRate <= 1
+        && data.firstBillMonth is string
+        && data.firstBillMonth.size() <= 16
+        && data.lastBillMonth is string
+        && data.lastBillMonth.size() <= 16
+        && data.monthlyPayment is int
+        && data.monthlyPayment >= 0
+        && data.monthlyPayment <= 1000000000000
+        && data.note is string
+        && data.note.size() <= 300
+        && data.billMonthRef is string
+        && data.billMonthRef.size() <= 16
+        && data.createdAt is string
+        && data.createdAt.size() <= 32;
+    }
+
+    function isValidCategory(data, docId) {
+      return data.keys().hasOnly(['id', 'name', 'type', 'active', 'color'])
+        && data.keys().hasAll(['id', 'name', 'type', 'active', 'color'])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.type in ['expense', 'income']
+        && data.active is bool
+        && data.color is string
+        && data.color.size() <= 16;
+    }
+
+    function isValidChannel(data, docId) {
+      return data.keys().hasOnly([
+          'id',
+          'name',
+          'kind',
+          'owner',
+          'creditLimit',
+          'cutoffDay',
+          'dueMonthOffset',
+          'defaultRate1m',
+          'defaultRateMulti'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'kind',
+          'owner',
+          'creditLimit',
+          'cutoffDay',
+          'dueMonthOffset',
+          'defaultRate1m',
+          'defaultRateMulti'
+        ])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.kind in ['cash', 'spaylater', 'credit_card', 'other']
+        && data.owner is string
+        && data.owner.size() <= 80
+        && data.creditLimit is int
+        && data.creditLimit >= 0
+        && data.creditLimit <= 1000000000000
+        && data.cutoffDay is int
+        && data.cutoffDay >= 0
+        && data.cutoffDay <= 31
+        && data.dueMonthOffset is int
+        && data.dueMonthOffset >= 0
+        && data.dueMonthOffset <= 3
+        && data.defaultRate1m is number
+        && data.defaultRate1m >= 0
+        && data.defaultRate1m <= 1
+        && data.defaultRateMulti is number
+        && data.defaultRateMulti >= 0
+        && data.defaultRateMulti <= 1;
+    }
+
+    function isValidPaymentMethod(data, docId) {
+      return data.keys().hasOnly([
+          'id',
+          'label',
+          'channelId',
+          'installments',
+          'rateMode',
+          'customRate'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'label',
+          'channelId',
+          'installments',
+          'rateMode',
+          'customRate'
+        ])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 60
+        && data.channelId is string
+        && data.channelId.size() <= 80
+        && data.installments is int
+        && data.installments >= 1
+        && data.installments <= 60
+        && data.rateMode in ['zero', 'default', 'custom']
+        && data.customRate is number
+        && data.customRate >= 0
+        && data.customRate <= 1;
+    }
+
+    function isValidMember(data, docId) {
+      return data.keys().hasOnly(['id', 'name', 'initBalance', 'active', 'color'])
+        && data.keys().hasAll(['id', 'name', 'initBalance', 'active', 'color'])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.initBalance is int
+        && data.initBalance >= -1000000000000
+        && data.initBalance <= 1000000000000
+        && data.active is bool
+        && data.color is string
+        && data.color.size() <= 16;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasOnly(['bookId', 'ownerUid', 'createdAt'])
+        && data.keys().hasAll(['bookId', 'ownerUid', 'createdAt'])
+        && data.bookId is string
+        && data.bookId.size() >= 1
+        && data.bookId.size() <= 80
+        && data.bookId.matches('^[^/]+$')
+        && isValidUid(data.ownerUid)
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 32;
+    }
+
+    // -----------------------------------------------------------
+    // Book Update Path Helpers
+    // -----------------------------------------------------------
+
+    function isOwnerBookUpdate() {
+      return request.auth.uid == resource.data.ownerUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'config',
+          'inviteCode',
+          'memberUids',
+          'updatedAt'
+        ]);
+    }
+
+    function isNonOwnerMemberBookUpdate() {
+      return request.auth.uid in resource.data.memberUids
+        && request.auth.uid != resource.data.ownerUid
+        && request.resource.data.inviteCode == resource.data.inviteCode
+        && (
+          // Update book config only
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['config', 'updatedAt'])
+          ||
+          // Leave book by removing ONLY their own UID while preserving ownerUid
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && resource.data.ownerUid in request.resource.data.memberUids
+            && !(request.auth.uid in request.resource.data.memberUids)
+            && resource.data.memberUids.hasAll(request.resource.data.memberUids)
+            && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+            && resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()) == [request.auth.uid].toSet()
+          )
+        );
+    }
+
+    function isInvitedJoinBookUpdate(bookId) {
+      return !(request.auth.uid in resource.data.memberUids)
+        && resource.data.inviteCode is string
+        && resource.data.inviteCode.size() >= 6
+        && resource.data.inviteCode.size() <= 12
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'memberUids',
+          'lastJoinCode',
+          'updatedAt'
+        ])
+        && request.resource.data.lastJoinCode == resource.data.inviteCode
+        && exists(/databases/$(database)/documents/invites/$(resource.data.inviteCode))
+        && get(/databases/$(database)/documents/invites/$(resource.data.inviteCode)).data.bookId == bookId
+        && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+        && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+        && request.resource.data.memberUids.size() <= 10
+        && request.auth.uid in request.resource.data.memberUids
+        && request.resource.data.memberUids.toSet().difference(resource.data.memberUids.toSet()) == [request.auth.uid].toSet();
+    }
+
+    // -----------------------------------------------------------
+    // Collection Rules
+    // -----------------------------------------------------------
 
     // Book metadata document
     match /books/{bookId} {
       allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'ownerUid',
+          'memberUids',
+          'inviteCode',
+          'config',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidBook(request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.memberUids is list
-        && request.auth.uid in request.resource.data.memberUids;
+        && request.resource.data.memberUids == [request.auth.uid];
 
       allow read: if isSignedIn()
         && request.auth.uid in resource.data.memberUids;
 
-      // Members can update book settings; invited users with valid inviteCode can append their own uid once
-      allow update: if isSignedIn() && (
-        request.auth.uid in resource.data.memberUids
-        || (
-          resource.data.inviteCode != null
-          && resource.data.inviteCode != ""
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
-          && request.resource.data.memberUids.hasAll(resource.data.memberUids)
-          && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
-          && request.auth.uid in request.resource.data.memberUids
-        )
-      );
+      allow update: if isSignedIn()
+        && isValidBook(request.resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isOwnerBookUpdate()
+          || isNonOwnerMemberBookUpdate()
+          || isInvitedJoinBookUpdate(bookId)
+        );
 
-      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow delete: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
 
-      // All financial subcollections strictly isolated to book members
-      match /{subcollection}/{docId} {
-        allow read, write: if isBookMember(bookId);
+      // Explicit financial subcollections strictly isolated to book members
+
+      match /transactions/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidTransaction(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidTransaction(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
+      }
+
+      match /categories/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidCategory(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidCategory(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
+      }
+
+      match /channels/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidChannel(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidChannel(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
+      }
+
+      match /paymentMethods/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidPaymentMethod(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidPaymentMethod(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
+      }
+
+      match /members/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidMember(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidMember(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
       }
     }
 
-    // Invite code lookup: contains ONLY { bookId, ownerUid } — never financial data
+    // Invite code lookup: contains ONLY { bookId, ownerUid, createdAt } — never financial data
     match /invites/{code} {
-      allow get: if isSignedIn();
+      allow get: if isSignedIn()
+        && code.size() >= 6
+        && code.size() <= 12;
+
       allow list: if false;
-      allow create, update, delete: if isSignedIn()
-        && (
-          (resource == null && request.resource.data.ownerUid == request.auth.uid)
-          || (resource != null && resource.data.ownerUid == request.auth.uid)
-        );
+
+      allow create: if isSignedIn()
+        && code.size() >= 6
+        && code.size() <= 12
+        && isValidInvite(request.resource.data)
+        && request.resource.data.ownerUid == request.auth.uid
+        && exists(/databases/$(database)/documents/books/$(request.resource.data.bookId))
+        && get(/databases/$(database)/documents/books/$(request.resource.data.bookId)).data.ownerUid == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Default deny for all other paths and undeclared subcollections
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
