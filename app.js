@@ -922,6 +922,10 @@
     $('lockScreen').classList.remove('hidden');
     $('appShell').classList.add('locked');
 
+    if (window.PupiMotion) {
+      window.PupiMotion.onLockOpen();
+    }
+
     setTimeout(() => {
       if (state.backendMode === 'sheets') {
         if (savedUrl) $('lockPinInput').focus();
@@ -2193,6 +2197,9 @@
     saveCachedData();
     const savedDateYM = date.slice(0, 7) || getCurrentMonthStr();
     const wasExpense = type === 'expense';
+    if (window.PupiMotion) {
+      window.PupiMotion.celebrate(type, amount);
+    }
     resetEntryForm();
     renderOverview();
     renderDeferred();
@@ -2483,7 +2490,13 @@
     if (!alerts.length) {
       wrap.classList.add('hidden');
       wrap.innerHTML = '';
+      if (window.PupiMotion) window.PupiMotion.updateOverviewMood('good');
       return;
+    }
+
+    if (window.PupiMotion) {
+      const hasDanger = alerts.some((a) => a.level === 'danger');
+      window.PupiMotion.updateOverviewMood(hasDanger ? 'danger' : 'warn');
     }
 
     wrap.classList.remove('hidden');

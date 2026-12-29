@@ -18,7 +18,7 @@
   <div class="lock-screen" id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockGreeting">
     <div class="lock-card">
       <div class="lock-brand">
-        <div class="lock-avatar" aria-hidden="true">Pupi</div>
+        <div class="pupi-lock-stage" id="pupiLockStage"></div>
         <h1 class="lock-greeting" id="lockGreeting">Xin chào</h1>
         <p class="lock-sub" id="lockSubtitle">Chi tiêu Pupi — Nhập mã PIN để mở khóa và đồng bộ trực tiếp với Google Sheets</p>
       </div>
@@ -184,6 +184,7 @@
 
           <!-- Hero Amount Input Card -->
           <div class="card amount-card" id="amountCard">
+            <div class="pupi-entry-peek" id="pupiEntryPeek"></div>
             <label class="amount-label" for="txAmount">Số tiền (VND)</label>
             <div class="amount-input-wrap">
               <input
@@ -342,6 +343,10 @@
             <div class="balance-deferred-row">
               <span>Dư nợ trả sau chưa thanh toán</span>
               <strong id="ovTotalDeferredDebt">0 ₫</strong>
+            </div>
+            <div class="pupi-overview-mood mood-good" id="pupiOverviewMood">
+              <span class="pupi-mood-ico">😺</span>
+              <span>2 boss đang chill — tài chính ổn áp nè!</span>
             </div>
           </div>
 
@@ -675,6 +680,13 @@
               </button>
             </div>
             <div id="appCustomColorPicker" class="hidden"></div>
+            <div class="pupi-motion-setting-row">
+              <div>
+                <div class="pupi-motion-setting-title">Hiệu ứng Mèo Pupi &amp; Motion 3D</div>
+                <div class="pupi-motion-setting-sub">2 bé mèo liếc mắt theo tay, mũ phi hành gia &amp; hiệu ứng nổi</div>
+              </div>
+              <button type="button" class="pupi-toggle-pill is-on" id="btnToggleMotion" aria-pressed="true">Đang bật</button>
+            </div>
           </div>
 
           <!-- Fixed Monthly Income & Spending Alert Settings -->
@@ -893,5 +905,6 @@
 
   <script src="./firebase-config.js" defer></script>
   <script src="./app.js" defer></script>
+  <script src="./pupi-motion.js" defer></script>
 </body>
 </html>

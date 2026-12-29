@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chi-tieu-pwa-shell-v37';
+const CACHE_NAME = 'chi-tieu-pwa-shell-v39';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -7,6 +7,7 @@ const APP_SHELL_ASSETS = [
   './firebase-config.js',
   './firebase-adapter.js',
   './app.js',
+  './pupi-motion.js',
   './manifest.json',
   './icons/icon-180.png',
   './icons/icon-192.png',
