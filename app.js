@@ -17,7 +17,8 @@
     FB_BOOK_ID: 'chi_tieu_fb_book_id',
     FB_REMEMBER: 'chi_tieu_fb_remember',
     SHEETS_REMEMBER: 'chi_tieu_sheets_remember',
-    SHEETS_SAVED_PIN: 'chi_tieu_sheets_saved_pin'
+    SHEETS_SAVED_PIN: 'chi_tieu_sheets_saved_pin',
+    FAILED_TX: 'chi_tieu_failed_tx'
   };
 
   const DASHBOARD_WIDGETS = [
@@ -387,6 +388,19 @@
     return MEMBER_COLOR_PRESETS[Math.abs(idx) % MEMBER_COLOR_PRESETS.length];
   }
 
+  // Lighten a color until it reads well as text on dark cards (contrast >= 4.5)
+  function readableOnDark(hex) {
+    const lum = (h) =>
+      [1, 3, 5].reduce((sum, p, i) => {
+        const c = parseInt(h.slice(p, p + 2), 16) / 255;
+        return sum + (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)) * [0.2126, 0.7152, 0.0722][i];
+      }, 0);
+    const bg = lum('#25344f');
+    let out = hex;
+    for (let r = 0; r <= 1 && (lum(out) + 0.05) / (bg + 0.05) < 4.5; r += 0.05) out = tintHex(hex, r);
+    return out;
+  }
+
   function hexToRgba(hex, alpha) {
     if (!isValidHexColor(hex)) return 'rgba(15,118,110,' + alpha + ')';
     const r = parseInt(hex.slice(1, 3), 16);
@@ -491,9 +505,9 @@
       if (tx.type === 'income') {
         addDelta(tx.owner, amt);
       } else if (tx.type === 'expense') {
-        const ch = getChannelById(tx.channel);
-        const isCash = !ch || ch.kind === 'cash';
-        if (isCash) {
+        // Only pay-later purchases carry a bill month, so history stays right
+        // even after the channel is deleted or its kind changes
+        if (!tx.firstBillMonth) {
           addDelta(tx.owner, -amt);
         }
       } else if (tx.type === 'transfer') {
@@ -635,6 +649,7 @@
 
       let monthScheduled = 0;
       let monthPaid = 0;
+      let monthRemaining = 0;
       const activeGroups = [];
 
       for (const ch of deferredChannels) {
@@ -642,6 +657,7 @@
         g.remaining = Math.max(0, g.scheduled - g.paid);
         monthScheduled += g.scheduled;
         monthPaid += g.paid;
+        monthRemaining += g.remaining;
         if (g.scheduled > 0 || g.paid > 0) {
           activeGroups.push(g);
         }
@@ -651,12 +667,72 @@
         ym,
         scheduled: monthScheduled,
         paid: monthPaid,
-        remaining: Math.max(0, monthScheduled - monthPaid),
+        // Sum per channel: overpaying one channel must not hide another channel's debt
+        remaining: monthRemaining,
         groups: activeGroups
       });
     }
 
     return months;
+  }
+
+  // Bill months before curYM that are still unpaid (oldest first).
+  // Money overpaid in any month of a channel is credited to its oldest unpaid month.
+  function computeOverdueMonths(curYM, channelFilterId) {
+    const allowedIds = new Set(
+      getDeferredChannels()
+        .filter((c) => channelFilterId === 'all' || c.id === channelFilterId)
+        .map((c) => c.id)
+    );
+    const credit = {};
+    let firstYM = '';
+    let lastYM = '';
+    for (const tx of state.data.transactions) {
+      if (!allowedIds.has(tx.channel)) continue;
+      if (tx.type === 'expense' && tx.firstBillMonth && tx.lastBillMonth) {
+        if (!firstYM || tx.firstBillMonth < firstYM) firstYM = tx.firstBillMonth;
+        if (!lastYM || tx.lastBillMonth > lastYM) lastYM = tx.lastBillMonth;
+      } else if (tx.type === 'bill_pay') {
+        credit[tx.channel] = (credit[tx.channel] || 0) + (Number(tx.amount) || 0);
+      }
+    }
+    if (!firstYM || firstYM >= curYM) return [];
+
+    const past = [];
+    for (let startYM = firstYM; startYM <= lastYM; startYM = addMonthsYM(startYM, 12)) {
+      for (const m of compute12MonthSchedule(startYM, channelFilterId)) {
+        for (const g of m.groups) {
+          credit[g.channel.id] = (credit[g.channel.id] || 0) - Math.min(g.paid, g.scheduled);
+        }
+        if (m.ym < curYM) past.push(m);
+      }
+    }
+
+    const overdue = [];
+    for (const m of past) {
+      const groups = [];
+      for (const g of m.groups) {
+        const used = Math.min(g.remaining, Math.max(0, credit[g.channel.id] || 0));
+        credit[g.channel.id] -= used;
+        g.remaining -= used;
+        g.paid += used;
+        if (g.remaining > 0) groups.push(g);
+      }
+      if (!groups.length) continue;
+      overdue.push({
+        ym: m.ym,
+        overdue: true,
+        scheduled: groups.reduce((s, g) => s + g.scheduled, 0),
+        paid: groups.reduce((s, g) => s + g.paid, 0),
+        remaining: groups.reduce((s, g) => s + g.remaining, 0),
+        groups
+      });
+    }
+    return overdue;
+  }
+
+  function computeOverdueTotal(curYM, channelFilterId) {
+    return computeOverdueMonths(curYM, channelFilterId).reduce((s, m) => s + m.remaining, 0);
   }
 
   // ==================== STORAGE & API CLIENT ====================
@@ -809,6 +885,7 @@
     localStorage.removeItem(STORAGE_KEYS.PIN_VERIFIER);
     localStorage.removeItem(STORAGE_KEYS.SHEETS_SAVED_PIN);
     localStorage.removeItem(STORAGE_KEYS.CACHE);
+    localStorage.removeItem(STORAGE_KEYS.FAILED_TX);
     state.sessionPin = '';
     state.unlocked = false;
   }
@@ -1158,6 +1235,7 @@
     $('appShell').classList.remove('locked');
     $('lockPinInput').value = '';
     $('lockError').classList.add('hidden');
+    setTimeout(promptFailedTx, 300);
   }
 
   function lockApp(noticeText) {
@@ -1401,12 +1479,24 @@
     setSyncBadge('loading', 'Đang đồng bộ...');
 
     try {
-      const data = await apiCall('bootstrap', {});
+      let data;
       if (state.backendMode === 'sheets') {
+        // Let queued saves land first, otherwise the older server copy hides them
+        for (let i = 0; i < 3; i++) {
+          await writeQueue;
+          data = await apiCall('bootstrap', {});
+          if (pendingWrites === 0) break;
+        }
         const { url, pin } = getConnectionConfig();
-        saveLocalPinVerifier(url, pin);
+        if (pin) {
+          saveLocalPinVerifier(url, pin);
+          saveSheetsPinIfRemembered(pin, getSheetsRememberPref());
+        }
+      } else {
+        data = await apiCall('bootstrap', {});
       }
       applySyncedData(data);
+      setTimeout(promptFailedTx, 0);
       if (state.backendMode === 'firebase') {
         setSyncBadge('ok', 'Cloud Realtime');
       }
@@ -1424,6 +1514,8 @@
       // If PIN was changed on another device, immediately invalidate local verifier and re-lock!
       if (msg.indexOf('Ma PIN khong dung') !== -1 || msg.indexOf('Tam khoa') !== -1) {
         localStorage.removeItem(STORAGE_KEYS.PIN_VERIFIER);
+        // Forget the wrong PIN too, or every app open burns one of the 5 attempts
+        localStorage.removeItem(STORAGE_KEYS.SHEETS_SAVED_PIN);
         lockApp('Mã PIN đã thay đổi hoặc không hợp lệ. Vui lòng nhập lại mã PIN mới.');
         showLockError(msg);
         return false;
@@ -1489,6 +1581,166 @@
       });
 
     return writeQueue;
+  }
+
+  // Undo ONE failed change without touching other changes made in the meantime
+  function restoreListItem(listName, snapshot, id) {
+    const realId = resolveServerId(id);
+    const isTarget = (x) => x.id === id || x.id === realId;
+    const prev = snapshot.find(isTarget);
+    const list = (state.data[listName] || []).slice();
+    const idx = list.findIndex(isTarget);
+    if (prev) {
+      const restored = { ...prev, id: realId };
+      if (idx !== -1) list[idx] = restored;
+      else list.splice(Math.min(snapshot.indexOf(prev), list.length), 0, restored);
+    } else if (idx !== -1) {
+      list.splice(idx, 1);
+    }
+    state.data[listName] = list;
+  }
+
+  function upsertTx(tx, oldId) {
+    // A sync may already have brought in the saved copy next to the local one: keep only one
+    const isTarget = (t) => t.id === oldId || t.id === tx.id;
+    const list = state.data.transactions;
+    const idx = list.findIndex(isTarget);
+    if (idx === -1) list.push(tx);
+    else state.data.transactions = list.map((t, i) => (i === idx ? tx : t)).filter((t, i) => i === idx || !isTarget(t));
+  }
+
+  function refreshTxViews() {
+    if (state.activeTab === 'overview') renderOverview();
+    else if (state.activeTab === 'deferred') renderDeferred();
+  }
+
+  // ---- New transactions that could not be saved: kept on this device until retried or discarded ----
+  const deletedTxIds = new Set();
+  let failedTxPromptOpen = false;
+
+  function getCurrentBookKey() {
+    return state.backendMode === 'firebase'
+      ? 'fb:' + (localStorage.getItem(STORAGE_KEYS.FB_BOOK_ID) || '')
+      : 'sheets:' + getSavedApiUrl();
+  }
+
+  function readFailedTxs() {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.FAILED_TX) || '[]');
+      return Array.isArray(list) ? list.filter((f) => f && f.tx && f.tx.id) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeFailedTxs(list) {
+    try {
+      if (list.length) localStorage.setItem(STORAGE_KEYS.FAILED_TX, JSON.stringify(list));
+      else localStorage.removeItem(STORAGE_KEYS.FAILED_TX);
+    } catch (_) {
+      // Ignore quota errors
+    }
+  }
+
+  function isSameTxContent(a, b) {
+    return ['type', 'date', 'owner', 'toOwner', 'categoryId', 'channel', 'note', 'billMonthRef', 'amount'].every(
+      (k) => String(a[k] == null ? '' : a[k]) === String(b[k] == null ? '' : b[k])
+    );
+  }
+
+  function withServerIds(tx) {
+    const out = { ...tx };
+    ['owner', 'toOwner', 'categoryId', 'methodId', 'channel'].forEach((k) => {
+      out[k] = out[k] ? resolveServerId(out[k]) : '';
+    });
+    return out;
+  }
+
+  // A lost response can hide a successful save, so look for it before sending again
+  async function findAlreadySavedTx(tx, similarIds) {
+    const data = await apiCall('bootstrap', {});
+    const known = new Set(similarIds.map(resolveServerId).concat(Object.values(tempIdToRealId)));
+    return (data.transactions || []).find((t) => !known.has(t.id) && isSameTxContent(t, tx)) || null;
+  }
+
+  function enqueueAddTx(tx, retryOf) {
+    const bookKey = getCurrentBookKey();
+    const similarIds = retryOf
+      ? retryOf.similarIds || []
+      : state.data.transactions.filter((t) => t.id !== tx.id && isSameTxContent(t, tx)).map((t) => t.id);
+
+    return enqueueBackgroundWrite(
+      async () => {
+        const payload = withServerIds(tx);
+        let saved = retryOf ? await findAlreadySavedTx(payload, similarIds) : null;
+        if (!saved) {
+          delete payload.id;
+          const res = await apiCall('addTransaction', payload);
+          saved = res && res.transaction;
+        }
+        if (!saved || !saved.id) return;
+        tempIdToRealId[tx.id] = saved.id;
+        if (!deletedTxIds.has(tx.id)) upsertTx(saved, tx.id);
+        refreshTxViews();
+      },
+      (err) => {
+        restoreListItem('transactions', [], tx.id);
+        if (deletedTxIds.has(tx.id)) return;
+        writeFailedTxs(
+          readFailedTxs().concat({
+            bookKey,
+            tx: withServerIds(tx),
+            similarIds: similarIds.map(resolveServerId),
+            error: (err && err.message) || ''
+          })
+        );
+        setTimeout(promptFailedTx, 0);
+      }
+    );
+  }
+
+  async function promptFailedTx() {
+    if (failedTxPromptOpen || !state.unlocked) return;
+    const bookKey = getCurrentBookKey();
+    const item = readFailedTxs().find((f) => f.bookKey === bookKey);
+    if (!item) return;
+    if (activeConfirmResolve) {
+      setTimeout(promptFailedTx, 1000);
+      return;
+    }
+
+    failedTxPromptOpen = true;
+    const label =
+      formatVnd(item.tx.amount) + ' ngày ' + formatDateVN(item.tx.date) + (item.tx.note ? ' (' + item.tx.note + ')' : '');
+    const retry = await showConfirmModal({
+      title: 'Chưa lưu được giao dịch',
+      message: label + ' chưa lên sổ. ' + (item.error || ''),
+      confirmText: 'Thử lại',
+      cancelText: 'Bỏ khoản này',
+      danger: false
+    });
+    const discard =
+      !retry &&
+      (await showConfirmModal({
+        title: 'Bỏ hẳn giao dịch này?',
+        message: label + ' sẽ không được lưu vào sổ.',
+        confirmText: 'Bỏ hẳn',
+        cancelText: 'Giữ lại',
+        danger: true
+      }));
+    failedTxPromptOpen = false;
+
+    // Locked or switched book while the dialog was open: keep it for next time
+    if (!state.unlocked || getCurrentBookKey() !== bookKey) return;
+    if (retry || discard) {
+      writeFailedTxs(readFailedTxs().filter((f) => f.tx.id !== item.tx.id));
+    }
+    if (retry) {
+      upsertTx(item.tx, item.tx.id);
+      refreshTxViews();
+      enqueueAddTx(item.tx, item);
+    }
+    if (retry || discard) setTimeout(promptFailedTx, 0);
   }
 
   // ==================== TOAST, MODAL & CUSTOM CONFIRM ====================
@@ -1626,8 +1878,9 @@
         .map((m, idx) => {
           const isActive = m.id === state.entry.owner;
           const hex = getMemberColor(m, idx);
+          const textHex = getSavedDarkMode() ? readableOnDark(hex) : hex;
           const styleAttr = isActive
-            ? ' style="border-color:' + hex + ';background:' + hexToRgba(hex, 0.14) + ';color:' + hex + '"'
+            ? ' style="border-color:' + textHex + ';background:' + hexToRgba(hex, 0.14) + ';color:' + textHex + '"'
             : '';
           return (
             '<button type="button" class="pill-btn' +
@@ -2318,7 +2571,6 @@
         ? calcBillingSchedule(date, amount, installments, monthlyRate, chObj)
         : { installments: 1, monthlyRate: 0, firstBillMonth: '', lastBillMonth: '', monthlyPayment: 0 };
 
-    const snapshotTxs = state.data.transactions.slice();
     const existingTx = isEdit ? state.data.transactions.find((t) => t.id === editTargetId) : null;
     const optimisticId = isEdit ? editTargetId : makeTempId('tx');
 
@@ -2374,10 +2626,14 @@
     }
 
     // Background sync to Google Sheets
+    if (!isEdit) {
+      enqueueAddTx(optimisticTx);
+      return;
+    }
     enqueueBackgroundWrite(
       async () => {
         const payload = {
-          id: isEdit ? resolveServerId(editTargetId) : undefined,
+          id: resolveServerId(editTargetId),
           date,
           type,
           amount,
@@ -2388,21 +2644,14 @@
           channel: resolveServerId(channelId),
           installments,
           monthlyRate,
-          note
+          note,
+          createdAt: optimisticTx.createdAt
         };
-        const action = isEdit ? 'updateTransaction' : 'addTransaction';
-        const data = await apiCall(action, payload);
-        const savedTx = data.transaction;
-        if (!isEdit && savedTx && savedTx.id) {
-          tempIdToRealId[optimisticId] = savedTx.id;
-        }
-        const idx = state.data.transactions.findIndex((t) => t.id === optimisticId || (savedTx && t.id === savedTx.id));
-        if (idx !== -1 && savedTx) {
-          state.data.transactions[idx] = savedTx;
-        }
+        const data = await apiCall('updateTransaction', payload);
+        if (data.transaction && !deletedTxIds.has(optimisticId)) upsertTx(data.transaction, optimisticId);
       },
       () => {
-        state.data.transactions = snapshotTxs;
+        restoreListItem('transactions', existingTx ? [existingTx] : [], optimisticId);
       }
     );
   }
@@ -2466,7 +2715,9 @@
     if (!ok) return;
 
     const snapshot = state.data.transactions.slice();
-    state.data.transactions = state.data.transactions.filter((t) => t.id !== txId);
+    const realTxId = resolveServerId(txId);
+    deletedTxIds.add(txId);
+    state.data.transactions = state.data.transactions.filter((t) => t.id !== txId && t.id !== realTxId);
     saveCachedData();
     renderOverview();
     renderDeferred();
@@ -2474,10 +2725,14 @@
 
     enqueueBackgroundWrite(
       async () => {
-        await apiCall('deleteTransaction', { id: resolveServerId(txId) });
+        const serverId = resolveServerId(txId);
+        // Its add never reached the server, so there is nothing to delete there
+        if (String(serverId).startsWith('tmp_')) return;
+        await apiCall('deleteTransaction', { id: serverId });
       },
       () => {
-        state.data.transactions = snapshot;
+        deletedTxIds.delete(txId);
+        restoreListItem('transactions', snapshot, txId);
       }
     );
   }
@@ -2628,7 +2883,16 @@
     const curYM = getCurrentMonthStr();
     if (ymStr === curYM) {
       const next2 = compute12MonthSchedule(curYM, 'all').slice(0, 2);
-      const dueSoon = (next2[0] ? next2[0].remaining : 0) + (next2[1] ? next2[1].remaining : 0);
+      const overdueTotal = computeOverdueTotal(curYM, 'all');
+      if (overdueTotal > 0) {
+        alerts.push({
+          level: 'warning',
+          title: 'Có nợ trả sau quá hạn: ' + formatVnd(overdueTotal),
+          detail: 'Xem các kỳ "Quá hạn" ở đầu Lịch sao kê trong tab Trả sau.'
+        });
+      }
+      const dueSoon =
+        overdueTotal + (next2[0] ? next2[0].remaining : 0) + (next2[1] ? next2[1].remaining : 0);
       if (dueSoon > 0 && dueSoon > Math.max(0, balances.total) + fixedInc) {
         alerts.push({
           level: 'warning',
@@ -2677,8 +2941,7 @@
     let total = 0;
     for (const tx of state.data.transactions) {
       if (tx.type !== 'expense' || !tx.date || !tx.date.startsWith(ymStr)) continue;
-      const ch = getChannelById(tx.channel);
-      if (!ch || ch.kind === 'cash') {
+      if (!tx.firstBillMonth) {
         total += Math.round(Number(tx.amount) || 0);
       }
     }
@@ -4244,6 +4507,7 @@
         // Current month remaining
         const curSched = compute12MonthSchedule(currentYM, ch.id)[0];
         const dueThisMonth = curSched ? curSched.remaining : 0;
+        const overdue = computeOverdueTotal(currentYM, ch.id);
 
         return (
           '<div class="card channel-debt-card">' +
@@ -4276,6 +4540,9 @@
           escapeHtml(formatVnd(dueThisMonth)) +
           '</strong></div>' +
           '</div>' +
+          (overdue > 0
+            ? '<div class="channel-overdue-note">Quá hạn các kỳ trước: ' + escapeHtml(formatVnd(overdue)) + '</div>'
+            : '') +
           (limit > 0
             ? '<div class="breakdown-item">' +
               '<div class="breakdown-top"><span class="section-sub">Hạn mức: ' +
@@ -4297,7 +4564,9 @@
   function renderSchedule12Months() {
     const startYM = getCurrentMonthStr();
     const limitMonths = Math.max(1, Math.min(12, Number(state.deferred.monthsCount) || 3));
-    const schedule = compute12MonthSchedule(startYM, state.deferred.channelFilter).slice(0, limitMonths);
+    const schedule = computeOverdueMonths(startYM, state.deferred.channelFilter).concat(
+      compute12MonthSchedule(startYM, state.deferred.channelFilter).slice(0, limitMonths)
+    );
     const container = $('schedule12List');
 
     container.innerHTML = schedule
@@ -4396,9 +4665,9 @@
           escapeHtml(formatVnd(m.remaining > 0 ? m.remaining : m.scheduled)) +
           '</span>' +
           '<span class="badge ' +
-          (isDone ? 'badge-income' : m.remaining > 0 ? 'badge-bill' : '') +
+          (isDone ? 'badge-income' : m.overdue ? 'badge-expense' : m.remaining > 0 ? 'badge-bill' : '') +
           '">' +
-          (isDone ? 'Đã trả' : m.remaining > 0 ? 'Còn nợ' : '0 ₫') +
+          (isDone ? 'Đã trả' : m.overdue ? 'Quá hạn' : m.remaining > 0 ? 'Còn nợ' : '0 ₫') +
           '</span>' +
           '</div>' +
           '</button>' +
@@ -4575,7 +4844,6 @@
         const billMonthVal = body.querySelector('#bpMonth').value;
         const noteVal = body.querySelector('#bpNote').value.trim();
 
-        const snapshot = state.data.transactions.slice();
         const optimisticId = editTx ? editTx.id : makeTempId('tx');
         const optimisticTx = {
           id: optimisticId,
@@ -4610,25 +4878,28 @@
         renderDeferred();
         showToast(editTx ? 'Đã cập nhật khoản trả nợ.' : 'Đã ghi nhận trả nợ.', 'success');
 
+        if (!editTx) {
+          enqueueAddTx(optimisticTx);
+          return;
+        }
         enqueueBackgroundWrite(
           async () => {
-            const res = await apiCall(editTx ? 'updateTransaction' : 'addTransaction', {
-              id: editTx ? resolveServerId(editTx.id) : undefined,
+            const res = await apiCall('updateTransaction', {
+              id: resolveServerId(editTx.id),
               type: 'bill_pay',
               date: dateVal,
               amount: amt,
               owner: resolveServerId(ownerVal),
               channel: resolveServerId(channelVal),
               billMonthRef: billMonthVal,
-              note: noteVal
+              note: noteVal,
+              createdAt: editTx.createdAt
             });
             const saved = res && res.transaction;
-            if (!editTx && saved && saved.id) tempIdToRealId[optimisticId] = saved.id;
-            const idx = state.data.transactions.findIndex((t) => t.id === optimisticId || (saved && t.id === saved.id));
-            if (idx !== -1 && saved) state.data.transactions[idx] = saved;
+            if (saved && !deletedTxIds.has(optimisticId)) upsertTx(saved, optimisticId);
           },
           () => {
-            state.data.transactions = snapshot;
+            restoreListItem('transactions', [editTx], optimisticId);
           }
         );
       });
@@ -4661,7 +4932,8 @@
       root.style.removeProperty('--border');
       root.style.removeProperty('--border-strong');
       root.style.setProperty('--primary', primary);
-      root.style.setProperty('--primary-dark', tintHex(primary, 0.28));
+      root.style.setProperty('--primary-dark', readableOnDark(primary));
+      root.style.setProperty('--primary-text', readableOnDark(primary));
       root.style.setProperty('--primary-soft', hexToRgba(primary, 0.24));
       root.style.setProperty('--focus-ring', hexToRgba(primary, 0.28));
       root.style.setProperty('--hero-grad', 'linear-gradient(135deg, ' + primary + ' 0%, #1e293b 100%)');
@@ -4679,6 +4951,7 @@
       root.style.setProperty('--border-strong', tintHex(primary, 0.68));
       root.style.setProperty('--primary', primary);
       root.style.setProperty('--primary-dark', darkShade);
+      root.style.setProperty('--primary-text', primary);
       root.style.setProperty('--primary-soft', hexToRgba(primary, 0.16));
       root.style.setProperty('--focus-ring', hexToRgba(primary, 0.2));
       root.style.setProperty('--hero-grad', 'linear-gradient(135deg, ' + primary + ' 0%, ' + darkShade + ' 100%)');
@@ -5067,7 +5340,7 @@
             renderAll();
           },
           () => {
-            state.data.members = snapshot;
+            restoreListItem('members', snapshot, optimisticId);
             ensureValidEntrySelections();
           }
         );
@@ -5278,7 +5551,7 @@
             renderAll();
           },
           () => {
-            state.data.categories = snapshot;
+            restoreListItem('categories', snapshot, optimisticId);
           }
         );
       });
@@ -5362,7 +5635,7 @@
       '<div class="field">' +
       '<label class="field-label-sm label-with-tip" for="mChOffset"><span>Cộng tháng</span><button type="button" class="info-tip-btn" data-info-tip="due_offset" aria-label="Giải thích cộng tháng">!</button></label>' +
       '<input type="number" id="mChOffset" class="input" inputmode="numeric" min="0" max="3" value="' +
-      (ch.dueMonthOffset || 1) +
+      (ch.kind === 'cash' ? 1 : Number(ch.dueMonthOffset) || 0) +
       '">' +
       '</div>' +
       '</div>' +
@@ -5432,8 +5705,13 @@
         ev.preventDefault();
         const name = body.querySelector('#mChName').value.trim();
         if (!name) return;
-        const kind = kindEl.value;
+        // The form only offers prepaid / pay-later, so keep SPayLater as SPayLater
+        const kind = kindEl.value !== 'cash' && ch.kind === 'spaylater' ? 'spaylater' : kindEl.value;
         const isCash = kind === 'cash';
+        if (isCash && ch.id && ch.kind !== 'cash' && computeChannelUnpaidDebt(ch.id) > 0) {
+          showToast('Phương thức này còn nợ chưa trả, chưa thể đổi sang Trả trước.', 'error');
+          return;
+        }
         const ownerVal = body.querySelector('#mChOwner').value;
         const creditLimit = isCash ? 0 : parseVndInput(body.querySelector('#mChLimit').value);
         const cutoffDay = isCash ? 0 : parseInt(body.querySelector('#mChCutoff').value, 10) || 1;
@@ -5529,8 +5807,8 @@
             renderAll();
           },
           () => {
-            state.data.channels = snapChannels;
-            state.data.paymentMethods = snapMethods;
+            restoreListItem('channels', snapChannels, optimisticId);
+            restoreListItem('paymentMethods', snapMethods, optimisticPmId);
           }
         );
       });
@@ -5879,6 +6157,7 @@
           const url = getSavedApiUrl();
           await apiCallWithCredentials(url, oldPin, 'changePin', { newPin });
           state.sessionPin = newPin;
+          saveSheetsPinIfRemembered(newPin, getSheetsRememberPref());
           await saveLocalPinVerifier(url, newPin);
           $('cfgApiPin').value = newPin;
           closeModal();
@@ -6111,6 +6390,7 @@
     $('btnToggleDarkHeader').addEventListener('click', () => {
       const nextDark = !getSavedDarkMode();
       applyAppAppearance(getSavedAppColor(), nextDark, true);
+      renderEntryMembers();
       showToast(nextDark ? 'Đã bật Chế độ tối.' : 'Đã chuyển sang Chế độ sáng.', 'success');
     });
     $('btnSync').addEventListener('click', () => syncFromServer(false));
@@ -6690,7 +6970,7 @@
             await apiCall('deleteMember', { id: resolveServerId(targetId) });
           },
           () => {
-            state.data.members = snapshot;
+            restoreListItem('members', snapshot, targetId);
             ensureValidEntrySelections();
           }
         );
@@ -6739,7 +7019,7 @@
             await apiCall('deleteCategory', { id: resolveServerId(catId) });
           },
           () => {
-            state.data.categories = snapshot;
+            restoreListItem('categories', snapshot, catId);
           }
         );
       }
@@ -6756,6 +7036,11 @@
       if (delBtn) {
         const chId = delBtn.dataset.delCh;
         const chObj = getChannelById(chId);
+        const unpaid = computeChannelUnpaidDebt(chId);
+        if (unpaid > 0) {
+          showToast('Còn nợ ' + formatVnd(unpaid) + ' chưa trả. Hãy trả hết hoặc xóa các khoản đó trước.', 'error');
+          return;
+        }
         const ok = await showConfirmModal({
           title: 'Xóa phương thức thanh toán?',
           message: 'Xóa phương thức "' + (chObj ? chObj.name : '') + '"? Các giao dịch cũ vẫn được giữ nguyên.',
@@ -6789,8 +7074,8 @@
             }
           },
           () => {
-            state.data.channels = snapChannels;
-            state.data.paymentMethods = snapMethods;
+            restoreListItem('channels', snapChannels, chId);
+            orphanMethods.forEach((m) => restoreListItem('paymentMethods', snapMethods, m.id));
             ensureValidEntrySelections();
           }
         );

@@ -1,8 +1,8 @@
-const CACHE_NAME = 'chi-tieu-pwa-shell-v47';
+const CACHE_NAME = 'chi-tieu-pwa-shell-v48';
 
 const APP_SHELL_ASSETS = [
+  // './' only: Firebase Hosting redirects index.html, and a redirected copy cannot be shown offline
   './',
-  './index.html',
   './styles.css',
   './firebase-config.js',
   './firebase-adapter.js',
@@ -64,13 +64,13 @@ self.addEventListener('fetch', (event) => {
       .then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone();
-          const cacheKey = req.mode === 'navigate' ? './index.html' : req;
+          const cacheKey = req.mode === 'navigate' ? './' : req;
           caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy));
         }
         return res;
       })
       .catch(() =>
-        caches.match(req.mode === 'navigate' ? './index.html' : req)
+        caches.match(req.mode === 'navigate' ? './' : req)
       )
   );
 });

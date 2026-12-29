@@ -392,13 +392,26 @@ export async function joinBookByInviteCode(rawCode) {
 
   const targetBookId = invSnap.data().bookId;
   const bookRef = s.doc(db, 'books', targetBookId);
-  await s.updateDoc(bookRef, {
-    memberUids: s.arrayUnion(user.uid),
-    lastJoinCode: code,
-    updatedAt: new Date().toISOString().slice(0, 19)
-  });
 
-  const bookSnap = await s.getDoc(bookRef);
+  // Rules only let members read the book, so a successful read means already joined.
+  // Joining twice is rejected by the rules, so skip it.
+  let bookSnap = null;
+  try {
+    bookSnap = await s.getDoc(bookRef);
+  } catch (err) {
+    if (!err || err.code !== 'permission-denied') throw err;
+  }
+  const alreadyMember =
+    bookSnap && bookSnap.exists() && (bookSnap.data().memberUids || []).includes(user.uid);
+  if (!alreadyMember) {
+    await s.updateDoc(bookRef, {
+      memberUids: s.arrayUnion(user.uid),
+      lastJoinCode: code,
+      updatedAt: new Date().toISOString().slice(0, 19)
+    });
+    bookSnap = await s.getDoc(bookRef);
+  }
+
   activeBookId = targetBookId;
   activeInviteCode = bookSnap.exists() ? bookSnap.data().inviteCode || code : code;
   activeOwnerUid = bookSnap.exists() ? bookSnap.data().ownerUid || '' : '';

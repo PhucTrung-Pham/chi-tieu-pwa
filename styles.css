@@ -10,6 +10,7 @@
   --text-muted: #64748b;
   --primary: #0f766e;
   --primary-dark: #115e59;
+  --primary-text: #0f766e;
   --primary-soft: #ccfbf1;
   --focus-ring: rgba(15, 118, 110, 0.14);
   --hero-grad: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
@@ -488,7 +489,7 @@ button {
 }
 
 .sync-badge.loading {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .sync-badge.error {
@@ -767,7 +768,7 @@ button {
 .field-meta {
   font-size: 12px;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .helper-text {
@@ -1699,7 +1700,7 @@ button {
 .btn-link {
   border: none;
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: 700;
   font-size: 13px;
   padding: 2px 4px;
@@ -2099,7 +2100,7 @@ button {
   font-size: 12px;
   font-weight: 700;
   padding: 2px 4px;
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .tx-act-btn.danger {
@@ -2358,7 +2359,7 @@ button {
 }
 
 .nav-item.active {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* Modal Bottom Sheet */
@@ -2514,7 +2515,7 @@ button {
 .dash-drag-handle {
   font-size: 12px;
   font-weight: 700;
-  color: var(--primary);
+  color: var(--primary-text);
   cursor: grab;
   user-select: none;
 }
@@ -3035,7 +3036,7 @@ button {
 
 .confirm-icon.primary {
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .confirm-title {
@@ -4081,7 +4082,7 @@ button {
   border-radius: 50%;
   border: 1.4px solid var(--border-strong);
   background: var(--surface-subtle);
-  color: var(--primary);
+  color: var(--primary-text);
   font-size: 11px;
   font-weight: 800;
   line-height: 1;
@@ -4181,18 +4182,33 @@ input[type="date"].input,
 input[type="month"].input {
   -webkit-appearance: none;
   appearance: none;
-  display: block;
+  /* iOS puts the value at the top when the input is display:block */
+  display: flex;
+  align-items: center;
   width: 100%;
   max-width: 100%;
   min-width: 0;
   height: 44px;
-  min-height: 44px;
-  max-height: 44px;
-  line-height: 1.2;
+  line-height: normal;
   padding: 0 12px;
-  font-size: 15px;
+  font-family: inherit;
+  font-size: 16px; /* Same as other fields; below 16px iOS also zooms on focus */
+  color: var(--text);
   box-sizing: border-box;
-  overflow: hidden;
+  text-align: left;
+}
+
+/* Keep the calendar icon at the right edge on Chrome */
+input[type="date"].input::-webkit-datetime-edit,
+input[type="month"].input::-webkit-datetime-edit {
+  flex: 1;
+}
+
+/* iOS centers the date text inside its own box by default */
+input[type="date"].input::-webkit-date-and-time-value,
+input[type="month"].input::-webkit-date-and-time-value {
+  flex: 1;
+  margin: 0;
   text-align: left;
 }
 
@@ -4215,6 +4231,15 @@ input[type="month"].input {
   .grid-2.grid-2-mobile-stack {
     grid-template-columns: 1fr;
   }
+}
+
+.channel-overdue-note {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--expense-soft);
+  color: var(--expense);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 /* High-contrast Dark Mode readability for dark-colored member & category pills */

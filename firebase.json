@@ -19,6 +19,15 @@
     ],
     "headers": [
       {
+        "source": "/",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
         "source": "/@(sw.js|index.html|app.js|styles.css|firebase-config.js|firebase-adapter.js|pupi-motion.js|manifest.json)",
         "headers": [
           {
