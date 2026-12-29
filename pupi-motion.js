@@ -921,20 +921,18 @@
         if (b2) b2.style.transform = 'translate3d(' + (-progress * 28).toFixed(1) + 'px,' + (-scrollY * 0.09).toFixed(1) + 'px,0)';
       }
 
-      // Entry peeking cats subtle parallax depth ride
+      // Entry peeking cats gentle depth scale (never shifts downward into amount label!)
       const peekWrap = document.getElementById('pupiEntryPeekWrap');
       if (peekWrap && peekWrap.offsetParent !== null) {
-        const pClamp = Math.max(0, Math.min(1, scrollY / 150));
-        peekWrap.style.transform =
-          'translate3d(0,' + (pClamp * 14).toFixed(1) + 'px,0) scale(' + (1 - pClamp * 0.07).toFixed(3) + ')';
+        const pClamp = Math.max(0, Math.min(1, scrollY / 160));
+        peekWrap.style.transform = 'scale(' + (1 - pClamp * 0.06).toFixed(3) + ')';
       }
 
-      // Overview hero card subtle spatial depth recede as cards glide over it
+      // Overview hero card subtle spatial depth scale (never shifts downward into KPI cards!)
       const balanceHero = document.querySelector('#tab-overview.active .balance-hero');
       if (balanceHero) {
         const bClamp = Math.max(0, Math.min(1, scrollY / 240));
-        balanceHero.style.setProperty('--scroll-depth-y', (bClamp * 10).toFixed(1) + 'px');
-        balanceHero.style.setProperty('--scroll-depth-scale', (1 - bClamp * 0.032).toFixed(4));
+        balanceHero.style.setProperty('--scroll-depth-scale', (1 - bClamp * 0.025).toFixed(4));
       }
     };
 

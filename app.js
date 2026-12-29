@@ -916,9 +916,7 @@
       if (state.pendingFbInvite && $('fbLockInviteInput')) {
         $('fbLockInviteInput').value = state.pendingFbInvite;
       }
-      $('lockSubtitle').textContent = hasCfg
-        ? 'Chi tiêu Pupi — Cloud Data: Đăng nhập Google 1 chạm & tự động lưu phiên'
-        : 'Chi tiêu Pupi — Dán cấu hình Cloud Data lần đầu để bật đăng nhập Google 1 chạm';
+      $('lockSubtitle').textContent = 'Chi tiêu Pupi · Cloud Data';
       updateFbLockSessionUI();
       if (hasCfg) {
         prewarmFirebase()
@@ -928,10 +926,7 @@
           });
       }
     } else {
-      const savedUrl = getSavedApiUrl();
-      $('lockSubtitle').textContent = savedUrl
-        ? 'Chi tiêu Pupi — Data cá nhân: Nhập mã PIN để mở khóa & đồng bộ'
-        : 'Chi tiêu Pupi — Data cá nhân: Dán URL sổ riêng (/exec) và nhập mã PIN';
+      $('lockSubtitle').textContent = 'Chi tiêu Pupi · Data cá nhân';
     }
   }
 

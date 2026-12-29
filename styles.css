@@ -369,12 +369,49 @@ button {
   background: var(--accent-box-bg);
   border: 1px solid var(--accent-box-border);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.fb-invite-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fb-invite-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.fb-invite-actions .btn {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.fb-join-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.fb-join-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fb-join-row .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .fb-invite-code {
@@ -411,10 +448,8 @@ button {
 .app-header {
   position: sticky;
   top: 0;
-  z-index: 20;
-  background: var(--header-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  z-index: 40;
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
   padding-top: env(safe-area-inset-top);
 }
@@ -488,8 +523,20 @@ button {
 
 .grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
+  align-items: end;
+}
+
+.grid-2 > .field {
+  min-width: 0;
+}
+
+.grid-2 .input,
+.grid-2 select.input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
 }
 
 .grid-date-note {
@@ -3069,14 +3116,32 @@ button {
 /* Inspired by user's Silver Shaded + Tuxedo cats + Lumora Skyranger & Orbis/Pulse 3D motion */
 
 .lock-screen {
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  align-items: flex-start;
 }
 
 .lock-card {
   position: relative;
   z-index: 2;
+  margin: auto 0;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
+}
+
+@media (max-width: 430px) {
+  .lock-card {
+    padding: 18px 16px 16px;
+    gap: 12px;
+  }
+  .pupi-stage-deck {
+    height: 136px;
+  }
+  .pupi-stage-cats {
+    width: 226px;
+    height: 132px;
+  }
 }
 
 /* Ambient Orbis 3D Aurora Orbs behind Lock Card */
@@ -3836,6 +3901,21 @@ button {
   color: var(--text);
 }
 
+.sheet-template-head .btn-link {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sheet-template-btns {
+  flex-wrap: nowrap;
+}
+
+.sheet-template-btns .btn {
+  white-space: nowrap;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
 .sheet-template-tip {
   margin: 0;
   font-size: 12px;
@@ -3928,32 +4008,28 @@ button {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }
 
-/* Scroll-Driven Depth on Overview Balance Hero */
+/* Scroll-Driven Depth on Overview Balance Hero (pure scale — zero vertical overlap!) */
 :root:not([data-pupi-motion="off"]) #tab-overview.active .balance-hero {
   transform:
     perspective(900px)
-    translate3d(0, var(--scroll-depth-y, 0px), 0)
     scale(var(--scroll-depth-scale, 1))
     rotateX(var(--tilt-rx, 0deg))
     rotateY(var(--tilt-ry, 0deg));
 }
 
-/* Scrollytelling Card Choreography (Depth Rise + Focal Elevation) */
+/* Scrollytelling Card Choreography (Crisp Depth Rise — zero blur lag on mobile!) */
 :root:not([data-pupi-motion="off"]) .pupi-story-card {
   opacity: 0;
-  transform: translate3d(0, 22px, 0) scale(0.968);
-  filter: blur(2.5px);
+  transform: translate3d(0, 14px, 0) scale(0.985);
   transition:
-    opacity 0.52s cubic-bezier(0.2, 0.8, 0.2, 1) var(--story-delay, 0ms),
-    transform 0.58s cubic-bezier(0.2, 0.8, 0.2, 1) var(--story-delay, 0ms),
-    filter 0.46s ease var(--story-delay, 0ms),
-    box-shadow 0.36s ease;
+    opacity 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) var(--story-delay, 0ms),
+    transform 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) var(--story-delay, 0ms),
+    box-shadow 0.3s ease;
 }
 
 :root:not([data-pupi-motion="off"]) .pupi-story-card.is-visible {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
-  filter: blur(0);
 }
 
 :root:not([data-pupi-motion="off"]) .card.pupi-story-card.is-visible.is-story-focus,

@@ -20,7 +20,7 @@
       <div class="lock-brand">
         <div class="pupi-lock-stage" id="pupiLockStage"></div>
         <h1 class="lock-greeting" id="lockGreeting">Xin chào</h1>
-        <p class="lock-sub" id="lockSubtitle">Chi tiêu Pupi — Nhập mã PIN để mở khóa và đồng bộ trực tiếp với Google Sheets</p>
+        <p class="lock-sub" id="lockSubtitle">Chi tiêu Pupi</p>
       </div>
 
       <div class="lock-notice hidden" id="lockNotice"></div>
@@ -36,24 +36,24 @@
         <!-- Quick Inline Sheet Template Setup right on Page 1 -->
         <div class="sheet-template-box hidden" id="sheetTemplateBox">
           <div class="sheet-template-head">
-            <strong>Tạo sổ Google Sheet riêng (3 bước nhanh)</strong>
-            <button type="button" class="btn-link" id="btnCloseSheetTemplate">Thu gọn</button>
+            <strong>Tạo Google Sheet mới</strong>
+            <button type="button" class="btn-link" id="btnCloseSheetTemplate">Đóng</button>
           </div>
-          <div class="btn-row">
+          <div class="btn-row sheet-template-btns">
             <a href="https://sheets.new" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" id="btnOpenNewSheet">
-              1. Mở Sheet mẫu mới
+              1. Mở Sheet mới
             </a>
             <button type="button" class="btn btn-sm btn-secondary" id="btnQuickCopyCodeGs">
               2. Copy Code.gs
             </button>
           </div>
           <p class="sheet-template-tip">
-            <strong>3.</strong> Trong Sheet vừa mở: vào <em>Extensions → Apps Script</em>, dán <code>Code.gs</code> → bấm <em>Triển khai → Ứng dụng web</em> (Thực thi: <strong>Tôi</strong>, Quyền: <strong>Bất kỳ ai</strong>) → copy link <code>/exec</code> dán xuống ô dưới &amp; gõ <strong>mã PIN muốn đặt</strong> là tự khởi tạo luôn!
+            Extensions → Apps Script → dán <code>Code.gs</code> → Triển khai Web App (Tôi / Bất kỳ ai) → dán link <code>/exec</code> &amp; đặt PIN bên dưới.
           </p>
         </div>
 
         <div class="field" id="lockUrlField">
-          <label class="field-label-sm" for="lockApiUrl">Web App URL (/exec)</label>
+          <label class="field-label-sm" for="lockApiUrl">Link Web App (/exec)</label>
           <input
             type="url"
             id="lockApiUrl"
@@ -64,7 +64,7 @@
         </div>
 
         <div class="field">
-          <label class="field-label-sm" for="lockPinInput">Mã PIN bảo mật (hoặc tự đặt PIN cho sổ mới)</label>
+          <label class="field-label-sm" for="lockPinInput">Mã PIN</label>
           <div class="input-secret-wrap">
             <input
               type="password"
@@ -81,7 +81,7 @@
 
         <label class="remember-login-row" for="cbSheetsRememberLogin">
           <input type="checkbox" id="cbSheetsRememberLogin" checked>
-          <span>Lưu đăng nhập trên thiết bị này</span>
+          <span>Lưu đăng nhập</span>
         </label>
 
         <div class="lock-error hidden" id="lockError" role="alert"></div>
@@ -91,12 +91,12 @@
         </button>
 
         <button type="button" class="btn btn-secondary btn-block" id="btnCreateSheetTemplate">
-          + Tạo Sheet mẫu &amp; Đặt PIN ngay
+          + Tạo Sheet mẫu
         </button>
 
         <div class="lock-footer-actions">
-          <button type="button" class="btn-link hidden" id="btnToggleLockUrl">Đổi sổ Google Sheets</button>
-          <button type="button" class="btn-link" id="btnOpenSelfHostGuide">Xem hướng dẫn chi tiết</button>
+          <button type="button" class="btn-link hidden" id="btnToggleLockUrl">Đổi link sổ</button>
+          <button type="button" class="btn-link" id="btnOpenSelfHostGuide">Hướng dẫn</button>
         </div>
       </form>
 
@@ -119,20 +119,20 @@
         </div>
 
         <div class="field">
-          <label class="field-label-sm" for="fbLockInviteInput">Mã mời dùng chung (bỏ trống nếu mở sổ riêng)</label>
+          <label class="field-label-sm" for="fbLockInviteInput">Mã mời dùng chung (nếu có)</label>
           <input
             type="text"
             id="fbLockInviteInput"
             class="input"
             maxlength="12"
-            placeholder="Ví dụ: AB12CD34 (không bắt buộc)"
+            placeholder="Bỏ trống để mở sổ riêng"
             autocomplete="off"
           >
         </div>
 
         <label class="remember-login-row" for="cbFbRememberLogin">
           <input type="checkbox" id="cbFbRememberLogin" checked>
-          <span>Lưu đăng nhập trên thiết bị này</span>
+          <span>Lưu đăng nhập</span>
         </label>
 
         <div class="lock-error hidden" id="fbLockError" role="alert"></div>
@@ -282,9 +282,7 @@
                 Cần ít nhất 2 thành viên để thực hiện chuyển tiền nội bộ. Bấm "+ Thêm người" ở trên.
               </div>
             </div>
-            <p class="helper-text hidden" id="transferHint">
-              Chuyển tiền nội bộ giữa các thành viên — không tính vào Tổng thu / Tổng chi và không đổi tổng số dư chung.
-            </p>
+            <p class="helper-text hidden" id="transferHint" style="display:none"></p>
           </div>
 
           <!-- Payment Methods (only for expense) -->
@@ -300,16 +298,13 @@
               <div class="deferred-toggle-row">
                 <label class="switch-label" for="txOldDebtToggle">
                   <input type="checkbox" id="txOldDebtToggle">
-                  <span>Dư nợ cũ (lùi ngày &amp; khóa lãi 0%)</span>
+                  <span>Dư nợ cũ (0% lãi)</span>
                 </label>
               </div>
 
               <div class="old-debt-month-row hidden" id="oldDebtMonthRow">
                 <label class="field-label-sm" for="txOldDebtDueMonth">Kỳ sao kê đến hạn đầu tiên</label>
                 <input type="month" id="txOldDebtDueMonth" class="input">
-                <p class="helper-text">
-                  Ngày giao dịch tự lùi về đầu tháng trước kỳ đến hạn để khớp kỳ sao kê và khóa lãi suất 0% (tránh tính trùng lãi).
-                </p>
               </div>
 
               <div class="grid-2">
@@ -428,10 +423,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <div>
-                  <h2 class="section-title">Ngày nổi bật</h2>
-                  <span class="section-sub">Chi/Thu nhiều nhất &amp; ít nhất (chạm xem chi tiết)</span>
-                </div>
+                <h2 class="section-title">Ngày nổi bật</h2>
               </div>
               <div class="day-highlights-grid" id="ovDayHighlights"></div>
               <div id="ovSelectedDayBoxHL" class="selected-day-box hidden"></div>
@@ -448,10 +440,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <div>
-                  <h2 class="section-title">Biểu đồ theo ngày</h2>
-                  <span class="section-sub">Chạm vào từng ngày để xem chi tiết Thu / Chi</span>
-                </div>
+                <h2 class="section-title">Biểu đồ theo ngày</h2>
                 <div class="mini-segment" id="ovDailyViewSwitch">
                   <button type="button" class="mini-seg-btn active" data-daily-view="bar">Cột</button>
                   <button type="button" class="mini-seg-btn" data-daily-view="calendar">Lịch</button>
@@ -501,10 +490,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <div>
-                  <h2 class="section-title">Xu hướng 6 tháng</h2>
-                  <span class="section-sub">So sánh Tổng thu &amp; Tổng chi (chạm tháng để xem)</span>
-                </div>
+                <h2 class="section-title">Xu hướng 6 tháng</h2>
                 <div class="chart-legend-inline">
                   <span class="legend-dot income">Thu</span>
                   <span class="legend-dot expense">Chi</span>
@@ -524,10 +510,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <div>
-                  <h2 class="section-title">So sánh theo thành viên</h2>
-                  <span class="section-sub">Tỷ trọng Thu &amp; Chi của từng người trong tháng</span>
-                </div>
+                <h2 class="section-title">So sánh thành viên</h2>
               </div>
               <div id="ovMemberCompareWrap" class="stack-sm"></div>
             </div>
@@ -543,10 +526,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <div>
-                  <h2 class="section-title">Cơ cấu kênh chi tiêu</h2>
-                  <span class="section-sub">Tiền mặt / CK so với SPayLater &amp; Thẻ tín dụng</span>
-                </div>
+                <h2 class="section-title">Cơ cấu kênh chi tiêu</h2>
               </div>
               <div id="ovPaymentMixWrap" class="stack-sm"></div>
             </div>
@@ -562,10 +542,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <div>
-                  <h2 class="section-title">Thói quen chi theo Thứ</h2>
-                  <span class="section-sub">Ngày nào trong tuần hay chi tiêu nhiều nhất</span>
-                </div>
+                <h2 class="section-title">Chi theo Thứ</h2>
                 <span class="section-sub" id="ovWeekdayPeakLabel"></span>
               </div>
               <div id="ovWeekdayWrap" class="chart-wrap"></div>
@@ -582,10 +559,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <div>
-                  <h2 class="section-title">Tốc độ chi &amp; Top khoản chi lớn</h2>
-                  <span class="section-sub">Trung bình/ngày, tỷ lệ tiết kiệm và 5 khoản chi cao nhất</span>
-                </div>
+                <h2 class="section-title">Tốc độ chi &amp; Top 5</h2>
               </div>
               <div id="ovBurnRateGrid" class="burn-grid"></div>
               <div id="ovTopExpensesList" class="top-exp-list"></div>
@@ -603,13 +577,13 @@
               </div>
               <div class="section-header">
                 <div>
-                  <h2 class="section-title">Phân tích tương lai (6 tháng tới)</h2>
-                  <span class="section-sub" id="ovForecastSourceSub">Chỉ tính lịch trả sau thực tế + mức chi cố định bạn đặt</span>
+                  <h2 class="section-title">Dự báo 6 tháng tới</h2>
+                  <span class="section-sub hidden" id="ovForecastSourceSub"></span>
                 </div>
               </div>
               <div class="field">
-                <label class="field-label-sm" for="ovForecastLivingInput">Chi sinh hoạt dự kiến / tháng (VND — không tự nhân khoản đột biến)</label>
-                <input type="text" id="ovForecastLivingInput" class="input input-sm" inputmode="numeric" placeholder="0 (chỉ tính lịch trả sau)">
+                <label class="field-label-sm" for="ovForecastLivingInput">Chi cố định / tháng (VND)</label>
+                <input type="text" id="ovForecastLivingInput" class="input input-sm" inputmode="numeric" placeholder="0">
               </div>
               <div id="ovForecastVerdict" class="forecast-verdict"></div>
               <div id="ovForecastKpis" class="burn-grid"></div>
@@ -645,10 +619,7 @@
           <!-- 12-Month Billing Schedule -->
           <div class="card stack-sm">
             <div class="section-header">
-              <div>
-                <h2 class="section-title">Lịch sao kê 12 tháng</h2>
-                <span class="section-sub">Chạm từng tháng để xem chi tiết &amp; trả nợ</span>
-              </div>
+              <h2 class="section-title">Lịch sao kê 12 tháng</h2>
               <div class="schedule-controls">
                 <select id="deferredChannelFilter" class="input input-sm" aria-label="Lọc theo kênh trả sau">
                   <option value="all">Tất cả kênh</option>
@@ -661,10 +632,7 @@
           <!-- Installment Interest Calculator -->
           <div class="card stack-sm">
             <div class="section-header">
-              <div>
-                <h2 class="section-title">Máy tính lãi góp</h2>
-                <span class="section-sub">Công thức: gốc / kỳ + gốc × lãi/tháng</span>
-              </div>
+              <h2 class="section-title">Máy tính lãi góp</h2>
             </div>
 
             <div class="stack-sm" id="calcForm">
@@ -716,10 +684,7 @@
           <!-- Theme Color (Per-Device, Collapsed by Default) -->
           <div class="card stack-sm">
             <div class="section-header">
-              <div>
-                <h2 class="section-title">Màu giao diện</h2>
-                <span class="section-sub">Lưu riêng trên từng máy</span>
-              </div>
+              <h2 class="section-title">Màu giao diện</h2>
               <button type="button" class="color-collapse-btn" id="btnToggleAppColorPicker" aria-expanded="false">
                 <span class="color-collapse-dot" id="appColorPreviewDot"></span>
                 <span id="appColorToggleLabel">Chọn màu ▾</span>
@@ -727,10 +692,7 @@
             </div>
             <div id="appCustomColorPicker" class="hidden"></div>
             <div class="pupi-motion-setting-row">
-              <div>
-                <div class="pupi-motion-setting-title">Hiệu ứng Mèo Pupi &amp; Motion 3D</div>
-                <div class="pupi-motion-setting-sub">2 bé mèo liếc mắt theo tay, biểu cảm &amp; hiệu ứng nổi 3D</div>
-              </div>
+              <div class="pupi-motion-setting-title">Mèo Pupi &amp; Hiệu ứng 3D</div>
               <button type="button" class="pupi-toggle-pill is-on" id="btnToggleMotion" aria-pressed="true">Đang bật</button>
             </div>
           </div>
@@ -738,23 +700,20 @@
           <!-- Fixed Monthly Income & Spending Alert Settings -->
           <div class="card stack-sm">
             <div class="section-header">
-              <div>
-                <h2 class="section-title">Thu nhập cố định &amp; Cảnh báo</h2>
-                <span class="section-sub">Dùng để cảnh báo quá tay &amp; dự báo tương lai 6 tháng</span>
-              </div>
+              <h2 class="section-title">Thu nhập &amp; Cảnh báo</h2>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label class="field-label-sm" for="cfgFixedIncome">Thu nhập cố định / tháng</label>
+                <label class="field-label-sm" for="cfgFixedIncome">Thu nhập / tháng</label>
                 <input type="text" id="cfgFixedIncome" class="input" inputmode="numeric" placeholder="0">
               </div>
               <div class="field">
-                <label class="field-label-sm" for="cfgFixedExpense">Chi sinh hoạt dự kiến / tháng</label>
+                <label class="field-label-sm" for="cfgFixedExpense">Chi cố định / tháng</label>
                 <input type="text" id="cfgFixedExpense" class="input" inputmode="numeric" placeholder="0">
               </div>
             </div>
             <div class="field">
-              <label class="field-label-sm" for="cfgWarnPct">Cảnh báo khi chi vượt (% thu nhập)</label>
+              <label class="field-label-sm" for="cfgWarnPct">Ngưỡng cảnh báo (% thu nhập)</label>
               <input type="number" id="cfgWarnPct" class="input" inputmode="numeric" min="10" max="100" value="80">
             </div>
             <div class="btn-row">
@@ -766,9 +725,8 @@
           <div class="card stack-sm">
             <div class="section-header">
               <h2 class="section-title">Thành viên &amp; Số dư đầu kỳ</h2>
-              <button type="button" class="btn btn-sm btn-primary" id="btnAddMember">+ Thêm người</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btnAddMember">+ Thêm</button>
             </div>
-            <p class="helper-text">Tự thêm thành viên, đặt tên và nhập số dư tiền mặt / CK ban đầu cho từng người.</p>
             <div id="settingsMemberList" class="manage-list"></div>
           </div>
 
@@ -800,19 +758,17 @@
 
           <!-- Local Backup Export -->
           <div class="card stack-sm">
-            <h2 class="section-title">Sao lưu cục bộ</h2>
-            <p class="helper-text">Tải bản sao lưu JSON toàn bộ dữ liệu hiện tại về máy (không tự gửi ra ngoài).</p>
-            <button type="button" class="btn btn-secondary" id="btnExportBackup">Tải file sao lưu JSON</button>
+            <div class="section-header">
+              <h2 class="section-title">Sao lưu cục bộ</h2>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnExportBackup">Tải JSON</button>
+            </div>
           </div>
 
           <!-- Connection & Sharing Settings (Google Sheets Mode) -->
           <div class="card stack-sm" id="settingsSheetsCard">
             <h2 class="section-title">Data cá nhân &amp; Chia sẻ</h2>
-            <p class="helper-text">
-              Mỗi người sở hữu 1 Google Sheet riêng trên Drive cá nhân. Link và PIN mặc định được che đi để tránh lộ màn hình.
-            </p>
             <div class="field">
-              <label class="field-label-sm" for="cfgApiUrl">Web App URL (/exec) của sổ này</label>
+              <label class="field-label-sm" for="cfgApiUrl">Link Web App (/exec)</label>
               <div class="input-secret-wrap">
                 <input
                   type="password"
@@ -858,25 +814,22 @@
               </div>
               <span class="badge badge-income">Realtime</span>
             </div>
-            <p class="helper-text">
-              Dữ liệu cách ly riêng từng sổ bằng Firestore Security Rules, tự động lưu đăng nhập trên thiết bị này &amp; đồng bộ tức thì kể cả khi mạng chập chờn.
-            </p>
             <div class="fb-invite-box">
-              <div>
-                <span class="field-label-sm">Mã mời vào sổ này</span>
+              <div class="fb-invite-head">
+                <span class="field-label-sm">Mã mời vào sổ</span>
                 <strong class="fb-invite-code" id="fbInviteCode">--------</strong>
               </div>
-              <div class="btn-row" style="flex:0 0 auto">
-                <button type="button" class="btn btn-sm btn-primary" id="btnFbShareBook">Chia sẻ sổ</button>
+              <div class="fb-invite-actions">
+                <button type="button" class="btn btn-sm btn-primary" id="btnFbShareBook">Chia sẻ</button>
                 <button type="button" class="btn btn-sm btn-secondary" id="btnFbRegenInvite">Đổi mã</button>
                 <button type="button" class="btn btn-sm btn-ghost-danger" id="btnFbDisableInvite">Khóa mã</button>
               </div>
             </div>
             <div class="field">
-              <label class="field-label-sm" for="fbJoinCodeInput">Tham gia sổ khác bằng mã mời</label>
-              <div class="btn-row">
-                <input type="text" id="fbJoinCodeInput" class="input" maxlength="12" placeholder="Nhập mã mời (6-8 ký tự)">
-                <button type="button" class="btn btn-secondary" id="btnFbJoinBook" style="flex:0 0 auto">Tham gia</button>
+              <label class="field-label-sm" for="fbJoinCodeInput">Tham gia sổ bằng mã mời</label>
+              <div class="fb-join-row">
+                <input type="text" id="fbJoinCodeInput" class="input" maxlength="12" placeholder="Nhập mã mời">
+                <button type="button" class="btn btn-secondary" id="btnFbJoinBook">Tham gia</button>
               </div>
             </div>
             <div class="btn-row">
