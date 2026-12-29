@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chi-tieu-pwa-shell-v49';
+const CACHE_NAME = 'chi-tieu-pwa-shell-v50';
 
 const APP_SHELL_ASSETS = [
   // './' only: Firebase Hosting redirects index.html, and a redirected copy cannot be shown offline

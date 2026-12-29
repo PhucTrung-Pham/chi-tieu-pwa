@@ -601,7 +601,8 @@
     };
   }
 
-  function compute12MonthSchedule(startYM, channelFilterId) {
+  function compute12MonthSchedule(startYM, channelFilterId, txList) {
+    const transactions = txList || state.data.transactions;
     const deferredChannels = getDeferredChannels().filter(
       (c) => channelFilterId === 'all' || c.id === channelFilterId
     );
@@ -622,7 +623,7 @@
         };
       }
 
-      for (const tx of state.data.transactions) {
+      for (const tx of transactions) {
         if (!allowedIds.has(tx.channel)) continue;
         const grp = channelGroups[tx.channel];
         if (!grp) continue;
@@ -2127,7 +2128,15 @@
       '<div class="preview-row"><span>Tổng lãi dự kiến</span><strong>' +
       escapeHtml(formatVnd(totalInterest)) +
       (rate === 0 ? ' (0%)' : '') +
-      '</strong></div>';
+      '</strong></div>' +
+      (amount > 0
+        ? renderPurchaseImpactHtml(
+            computePurchaseImpact(
+              { id: '__preview__', type: 'expense', channel: channel.id, amount, ...sched },
+              state.entry.editId
+            )
+          )
+        : '');
   }
 
   const CAT_COLOR_PRESETS = [
@@ -2948,6 +2957,106 @@
     return total;
   }
 
+  // Expected monthly income: the fixed amount from Setting, or the recent average if unset
+  function computeProjectedIncome(plan, curYM) {
+    if (plan.fixedMonthlyIncome > 0) return { income: plan.fixedMonthlyIncome, source: 'dự thu cố định' };
+    const recentInc = [];
+    for (let i = 0; i < 3; i++) {
+      const s = computeMonthSummary(addMonthsYM(curYM, -i));
+      if (s.income > 0) recentInc.push(s.income);
+    }
+    if (!recentInc.length) return { income: 0, source: 'dự thu cố định' };
+    return {
+      income: Math.round(recentInc.reduce((a, b) => a + b, 0) / recentInc.length),
+      source: 'TB thu ' + recentInc.length + ' tháng gần đây'
+    };
+  }
+
+  // For each month the new purchase is billed: what is already due, the new total and what is left
+  function computePurchaseImpact(candidateTx, editId) {
+    const baseTxs = state.data.transactions.filter((t) => !editId || t.id !== editId);
+    const withNew = baseTxs.concat(candidateTx);
+    const plan = getBudgetPlan();
+    const projected = computeProjectedIncome(plan, getCurrentMonthStr());
+    const months = [];
+    for (let ym = candidateTx.firstBillMonth; ym <= candidateTx.lastBillMonth; ym = addMonthsYM(ym, 12)) {
+      const before = compute12MonthSchedule(ym, 'all', baseTxs);
+      const after = compute12MonthSchedule(ym, 'all', withNew);
+      after.forEach((m, i) => {
+        if (m.ym > candidateTx.lastBillMonth) return;
+        months.push({
+          ym: m.ym,
+          before: before[i].remaining,
+          total: m.remaining,
+          left: projected.income - plan.fixedMonthlyExpense - m.remaining
+        });
+      });
+    }
+    return { months, income: projected.income, incomeSource: projected.source, living: plan.fixedMonthlyExpense };
+  }
+
+  function renderPurchaseImpactHtml(impact) {
+    const hasIncome = impact.income > 0;
+    const short = hasIncome ? impact.months.filter((m) => m.left < 0) : [];
+    const rowHtml = (m) =>
+      '<div class="impact-row' +
+      (hasIncome && m.left < 0 ? ' is-short' : '') +
+      '"><div class="impact-row-top"><span>' +
+      escapeHtml(formatMonthVN(m.ym)) +
+      '</span><strong>' +
+      escapeHtml(formatVnd(m.total)) +
+      '</strong></div><div class="impact-row-sub"><span>' +
+      (m.before > 0 ? 'Đang có ' + escapeHtml(formatVnd(m.before)) : 'Chưa có khoản nào') +
+      '</span>' +
+      (hasIncome
+        ? '<span class="impact-left">' +
+          escapeHtml((m.left < 0 ? 'Thiếu ' : 'Còn dư ') + formatVnd(Math.abs(m.left))) +
+          '</span>'
+        : '') +
+      '</div></div>';
+
+    let html = '<div class="impact-box"><div class="impact-title">Tổng phải đóng nếu thêm món này</div>';
+    if (short.length) {
+      const worst = short.reduce((a, b) => (b.left < a.left ? b : a));
+      html +=
+        '<div class="impact-warning" role="alert">' +
+        escapeHtml(
+          'Có ' +
+            short.length +
+            ' tháng bị thiếu tiền. Thiếu nhiều nhất: ' +
+            formatVnd(-worst.left) +
+            ' vào ' +
+            formatMonthVN(worst.ym) +
+            '.'
+        ) +
+        '</div>';
+    }
+    html += impact.months.slice(0, 6).map(rowHtml).join('');
+    if (impact.months.length > 6) {
+      html +=
+        '<details class="impact-more"><summary>Xem thêm ' +
+        (impact.months.length - 6) +
+        ' tháng</summary>' +
+        impact.months.slice(6).map(rowHtml).join('') +
+        '</details>';
+    }
+    html +=
+      '<div class="helper-text">' +
+      escapeHtml(
+        !hasIncome
+          ? 'Nhập Thu nhập cố định ở tab Setting để biết mỗi tháng còn dư hay thiếu.'
+          : 'Còn dư = thu ' +
+              formatVnd(impact.income) +
+              (impact.incomeSource === 'dự thu cố định' ? '' : ' (' + impact.incomeSource + ')') +
+              ' − chi cố định ' +
+              formatVnd(impact.living) +
+              ' − tổng phải đóng.' +
+              (impact.living > 0 ? '' : ' Bạn chưa nhập Chi tiêu cố định ở tab Setting.')
+      ) +
+      '</div></div>';
+    return html;
+  }
+
   function renderFutureForecastDashboard(balances) {
     const subEl = $('ovForecastSourceSub');
     const verdictEl = $('ovForecastVerdict');
@@ -2966,19 +3075,7 @@
     }
 
     // 1. Projected monthly income: strictly uses fixedMonthlyIncome (or recent avg if unset)
-    let projectedIncome = plan.fixedMonthlyIncome;
-    let incomeSource = 'dự thu cố định';
-    if (projectedIncome <= 0) {
-      const recentInc = [];
-      for (let i = 0; i < 3; i++) {
-        const s = computeMonthSummary(addMonthsYM(curYM, -i));
-        if (s.income > 0) recentInc.push(s.income);
-      }
-      if (recentInc.length) {
-        projectedIncome = Math.round(recentInc.reduce((a, b) => a + b, 0) / recentInc.length);
-        incomeSource = 'TB thu ' + recentInc.length + ' tháng gần đây';
-      }
-    }
+    const { income: projectedIncome, source: incomeSource } = computeProjectedIncome(plan, curYM);
 
     // 2. Planned monthly living expense (NEVER multiplies a 1-time purchase across 6 months!)
     const plannedLiving = livingInput ? parseVndInput(livingInput.value) : plan.fixedMonthlyExpense;
