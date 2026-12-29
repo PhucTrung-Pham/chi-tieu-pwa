@@ -234,6 +234,12 @@
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
+  // Local time, not UTC: early on the 1st, UTC is still in the previous month
+  function getNowStr() {
+    const d = new Date();
+    return getTodayStr() + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+
   function getCurrentMonthStr() {
     return getTodayStr().slice(0, 7);
   }
@@ -530,9 +536,17 @@
     };
   }
 
+  // Bill months that had already passed when the purchase was typed in are past history:
+  // treat them as paid back then, without touching today's cash
+  function isPaidBeforeEntry(tx, ym) {
+    const enteredYM = String(tx.createdAt || '').slice(0, 7);
+    return /^\d{4}-\d{2}$/.test(enteredYM) && ym < enteredYM;
+  }
+
   function computeChannelUnpaidDebt(channelId) {
     let totalScheduled = 0;
     let totalPaid = 0;
+    let firstYM = '';
 
     for (const tx of state.data.transactions) {
       if (tx.channel !== channelId) continue;
@@ -542,12 +556,21 @@
         const rate = Math.max(0, Number(tx.monthlyRate) || 0);
         const totalInterest = rate === 0 ? 0 : Math.round(amt * rate * inst);
         totalScheduled += amt + totalInterest;
+        if (!firstYM || tx.firstBillMonth < firstYM) firstYM = tx.firstBillMonth;
       } else if (tx.type === 'bill_pay') {
         totalPaid += Number(tx.amount) || 0;
       }
     }
 
-    return Math.max(0, totalScheduled - totalPaid);
+    let paidBeforeEntry = 0;
+    const curYM = getCurrentMonthStr();
+    for (let ym = firstYM; ym && ym < curYM; ym = addMonthsYM(ym, 12)) {
+      for (const m of compute12MonthSchedule(ym, channelId)) {
+        for (const g of m.groups) paidBeforeEntry += g.settled;
+      }
+    }
+
+    return Math.max(0, totalScheduled - totalPaid - paidBeforeEntry);
   }
 
   function computeTotalDeferredDebt() {
@@ -618,6 +641,7 @@
           channel: ch,
           scheduled: 0,
           paid: 0,
+          settled: 0,
           remaining: 0,
           items: []
         };
@@ -641,6 +665,7 @@
                 ? Math.max(0, totalExpected - baseMp * (inst - 1))
                 : baseMp;
             grp.scheduled += mp;
+            if (isPaidBeforeEntry(tx, ym)) grp.settled += mp;
             grp.items.push({ tx, termIndex, inst, monthlyPayment: mp });
           }
         } else if (tx.type === 'bill_pay' && tx.billMonthRef === ym) {
@@ -655,7 +680,9 @@
 
       for (const ch of deferredChannels) {
         const g = channelGroups[ch.id];
-        g.remaining = Math.max(0, g.scheduled - g.paid);
+        const notPaid = Math.max(0, g.scheduled - g.paid);
+        g.settled = Math.min(g.settled, notPaid);
+        g.remaining = notPaid - g.settled;
         monthScheduled += g.scheduled;
         monthPaid += g.paid;
         monthRemaining += g.remaining;
@@ -2132,7 +2159,15 @@
       (amount > 0
         ? renderPurchaseImpactHtml(
             computePurchaseImpact(
-              { id: '__preview__', type: 'expense', channel: channel.id, amount, ...sched },
+              {
+                id: '__preview__',
+                type: 'expense',
+                channel: channel.id,
+                amount,
+                ...sched,
+                createdAt:
+                  (state.data.transactions.find((t) => t.id === state.entry.editId) || {}).createdAt || getNowStr()
+              },
               state.entry.editId
             )
           )
@@ -2600,7 +2635,7 @@
       monthlyPayment: schedule.monthlyPayment,
       note,
       billMonthRef: '',
-      createdAt: existingTx ? existingTx.createdAt : new Date().toISOString().slice(0, 19)
+      createdAt: existingTx ? existingTx.createdAt : getNowStr()
     };
 
     // Optimistic UI: update immediately (0ms!)
@@ -2983,7 +3018,7 @@
       const before = compute12MonthSchedule(ym, 'all', baseTxs);
       const after = compute12MonthSchedule(ym, 'all', withNew);
       after.forEach((m, i) => {
-        if (m.ym > candidateTx.lastBillMonth) return;
+        if (m.ym > candidateTx.lastBillMonth || isPaidBeforeEntry(candidateTx, m.ym)) return;
         months.push({
           ym: m.ym,
           before: before[i].remaining,
@@ -2992,7 +3027,13 @@
         });
       });
     }
-    return { months, income: projected.income, incomeSource: projected.source, living: plan.fixedMonthlyExpense };
+    return {
+      months,
+      paidBefore: candidateTx.installments - months.length,
+      income: projected.income,
+      incomeSource: projected.source,
+      living: plan.fixedMonthlyExpense
+    };
   }
 
   function renderPurchaseImpactHtml(impact) {
@@ -3015,7 +3056,18 @@
         : '') +
       '</div></div>';
 
-    let html = '<div class="impact-box"><div class="impact-title">Tổng phải đóng nếu thêm món này</div>';
+    const paidNote = impact.paidBefore
+      ? '<div class="helper-text">' +
+        escapeHtml(
+          impact.paidBefore +
+            ' kỳ trước tháng nhập được coi là đã trả, không trừ tiền mặt. Nếu thật ra chưa trả, hãy bật Dư nợ cũ và chọn tháng này.'
+        ) +
+        '</div>'
+      : '';
+    if (!impact.months.length) return '<div class="impact-box">' + paidNote + '</div>';
+
+    let html =
+      '<div class="impact-box"><div class="impact-title">Tổng phải đóng nếu thêm món này</div>' + paidNote;
     if (short.length) {
       const worst = short.reduce((a, b) => (b.left < a.left ? b : a));
       html +=
@@ -4992,7 +5044,7 @@
           monthlyPayment: 0,
           note: noteVal,
           billMonthRef: billMonthVal,
-          createdAt: editTx ? editTx.createdAt : new Date().toISOString().slice(0, 19)
+          createdAt: editTx ? editTx.createdAt : getNowStr()
         };
 
         if (editTx) {
