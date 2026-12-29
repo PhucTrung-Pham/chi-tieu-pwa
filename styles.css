@@ -4174,3 +4174,52 @@ button {
 .schedule-toolbar select.input {
   width: 100%;
 }
+
+
+/* ==================== iOS WEBKIT (SAFARI & CHROME ON IPHONE) DATE/MONTH & CONTRAST FIX ==================== */
+input[type="date"].input,
+input[type="month"].input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  line-height: 1.2;
+  padding: 0 12px;
+  font-size: 15px;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-align: left;
+}
+
+.month-picker-inline {
+  -webkit-appearance: none;
+  appearance: none;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.grid-date-note > .field,
+.grid-2 > .field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* On mobile (iPhone 15 = 393px), stack date/month rows cleanly to 1 column so Vietnamese dates never collide */
+@media (max-width: 520px) {
+  .grid-date-note,
+  .grid-2.grid-2-mobile-stack {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* High-contrast Dark Mode readability for dark-colored member & category pills */
+:root[data-dark="true"] .member-pill:not(.active),
+:root[data-dark="true"] .cat-chip:not(.active) {
+  color: #e2e8f0 !important;
+  border-color: var(--border-strong);
+}

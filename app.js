@@ -4508,7 +4508,7 @@
         .join('') +
       '</select>' +
       '</div>' +
-      '<div class="grid-2">' +
+      '<div class="grid-2 grid-2-mobile-stack">' +
       '<div class="field">' +
       '<label class="field-label-sm" for="bpMonth">Kỳ sao kê</label>' +
       '<input type="month" id="bpMonth" class="input" value="' +
@@ -4533,7 +4533,7 @@
       '</select>' +
       '</div>' +
       '</div>' +
-      '<div class="grid-2">' +
+      '<div class="grid-2 grid-2-mobile-stack">' +
       '<div class="field">' +
       '<label class="field-label-sm" for="bpAmount">Số tiền trả (VND)</label>' +
       '<input type="text" id="bpAmount" class="input" inputmode="numeric" value="' +

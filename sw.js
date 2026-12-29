@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chi-tieu-pwa-shell-v46';
+const CACHE_NAME = 'chi-tieu-pwa-shell-v47';
 
 const APP_SHELL_ASSETS = [
   './',
