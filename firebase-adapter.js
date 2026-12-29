@@ -504,33 +504,45 @@ export async function subscribeRealtime(onSnapshotUpdate) {
 
   let bookReady = false;
   realtimeUnsubs.push(
-    s.onSnapshot(s.doc(db, 'books', activeBookId), (snap) => {
-      if (snap.exists()) {
-        const d = snap.data();
-        activeInviteCode = d.inviteCode || activeInviteCode;
-        activeOwnerUid = d.ownerUid || activeOwnerUid;
-        if (d.config) live.config = { ...live.config, ...d.config };
+    s.onSnapshot(
+      s.doc(db, 'books', activeBookId),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          activeInviteCode = d.inviteCode || activeInviteCode;
+          activeOwnerUid = d.ownerUid || activeOwnerUid;
+          if (d.config) live.config = { ...live.config, ...d.config };
+        }
+        if (!bookReady) {
+          bookReady = true;
+          readyCount++;
+        }
+        scheduleEmit();
+      },
+      () => {
+        // Ignore transient permission errors during sign-out / lock / book switch
       }
-      if (!bookReady) {
-        bookReady = true;
-        readyCount++;
-      }
-      scheduleEmit();
-    })
+    )
   );
 
   const subCols = ['transactions', 'categories', 'channels', 'paymentMethods', 'members'];
   for (const colName of subCols) {
     let colReady = false;
     realtimeUnsubs.push(
-      s.onSnapshot(s.collection(db, 'books', activeBookId, colName), (snap) => {
-        live[colName] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        if (!colReady) {
-          colReady = true;
-          readyCount++;
+      s.onSnapshot(
+        s.collection(db, 'books', activeBookId, colName),
+        (snap) => {
+          live[colName] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          if (!colReady) {
+            colReady = true;
+            readyCount++;
+          }
+          scheduleEmit();
+        },
+        () => {
+          // Ignore transient permission errors during sign-out / lock / book switch
         }
-        scheduleEmit();
-      })
+      )
     );
   }
 }

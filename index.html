@@ -32,30 +32,31 @@
       </div>
 
       <!-- Mode 1: Google Sheets Form -->
-      <form id="lockForm" class="stack-sm" autocomplete="off">
+      <form id="lockForm" class="stack-sm" autocomplete="off" novalidate>
         <!-- Quick Inline Sheet Template Setup right on Page 1 -->
         <div class="sheet-template-box hidden" id="sheetTemplateBox">
           <div class="sheet-template-head">
-            <strong>Tạo Google Sheet mới</strong>
+            <strong>Tạo sổ Google Sheet mới</strong>
             <button type="button" class="btn-link" id="btnCloseSheetTemplate">Đóng</button>
           </div>
           <div class="btn-row sheet-template-btns">
-            <a href="https://sheets.new" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" id="btnOpenNewSheet">
-              1. Mở Sheet mới
+            <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" id="btnOpenNewSheet">
+              1. Mở Apps Script
             </a>
             <button type="button" class="btn btn-sm btn-secondary" id="btnQuickCopyCodeGs">
               2. Copy Code.gs
             </button>
           </div>
           <p class="sheet-template-tip">
-            Extensions → Apps Script → dán <code>Code.gs</code> → Triển khai Web App (Tôi / Bất kỳ ai) → dán link <code>/exec</code> &amp; đặt PIN bên dưới.
+            Xóa chữ cũ → dán <code>Code.gs</code> → bấm <strong>Lưu (💾)</strong> → <strong>Triển khai → Tùy chọn triển khai mới → ⚙️ Ứng dụng web</strong> (Thực thi: <strong>Tôi</strong>, Quyền: <strong>Bất kỳ ai</strong>) → Copy link <code>/exec</code> dán xuống dưới &amp; gõ PIN muốn đặt <em>(tự tạo luôn Google Sheet trên Drive!)</em>.
           </p>
         </div>
 
         <div class="field" id="lockUrlField">
           <label class="field-label-sm" for="lockApiUrl">Link Web App (/exec)</label>
           <input
-            type="url"
+            type="text"
+            inputmode="url"
             id="lockApiUrl"
             class="input"
             placeholder="https://script.google.com/macros/s/.../exec"
@@ -73,7 +74,6 @@
               inputmode="numeric"
               placeholder="••••••"
               autocomplete="off"
-              required
             >
             <button type="button" class="secret-eye-btn" id="btnToggleLockPinMask" aria-label="Hiện hoặc ẩn mã PIN" title="Ẩn / Hiện PIN"></button>
           </div>

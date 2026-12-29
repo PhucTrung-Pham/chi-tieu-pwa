@@ -99,7 +99,7 @@ function doGet() {
   return jsonResponse_(true, {
     service: 'chi-tieu-pwa',
     status: 'ready',
-    version: '2.1.0'
+    version: '2.2.0'
   }, null);
 }
 
@@ -340,7 +340,24 @@ function withLock_(fn) {
 }
 
 function getSpreadsheet_() {
-  return SpreadsheetApp.getActiveSpreadsheet();
+  var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+
+  // Standalone Apps Script (e.g., created directly at script.google.com on phone or desktop):
+  // Automatically create and bind a private Google Sheet on the user's Google Drive!
+  var props = PropertiesService.getScriptProperties();
+  var savedId = props.getProperty('SPREADSHEET_ID');
+  if (savedId) {
+    try {
+      return SpreadsheetApp.openById(savedId);
+    } catch (e) {
+      // Recreate cleanly if deleted/trashed
+    }
+  }
+  var ss = SpreadsheetApp.create('Chi tiêu Pupi — Data cá nhân');
+  ss.setSpreadsheetTimeZone('Asia/Ho_Chi_Minh');
+  props.setProperty('SPREADSHEET_ID', ss.getId());
+  return ss;
 }
 
 function needsSchemaInit_(ss) {

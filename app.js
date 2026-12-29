@@ -660,8 +660,41 @@
   }
 
   // ==================== STORAGE & API CLIENT ====================
+  let cachedCodeGsText = '';
+
   function isValidAppsScriptUrl(url) {
-    return /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec(\?.*)?$/i.test(String(url || '').trim());
+    return /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/\s]+\/s|macros\/s)\/[^/\s]+\/exec(\?.*)?$/i.test(
+      String(url || '').trim()
+    );
+  }
+
+  async function prefetchCodeGs() {
+    if (cachedCodeGsText) return cachedCodeGsText;
+    try {
+      const res = await fetch('./Code.gs?v=220', { cache: 'no-store' });
+      if (res.ok) {
+        const txt = await res.text();
+        if (txt && txt.includes('function doPost') && !txt.trim().startsWith('<!DOCTYPE')) {
+          cachedCodeGsText = txt;
+          return txt;
+        }
+      }
+    } catch (_) {
+      // Fallback to GitHub raw below
+    }
+    try {
+      const rawRes = await fetch('https://raw.githubusercontent.com/PhucTrung-Pham/chi-tieu-pwa/main/Code.gs');
+      if (rawRes.ok) {
+        const txt = await rawRes.text();
+        if (txt && txt.includes('function doPost')) {
+          cachedCodeGsText = txt;
+          return txt;
+        }
+      }
+    } catch (_) {
+      // ignore
+    }
+    return '';
   }
 
   function getSavedApiUrl() {
@@ -1150,7 +1183,13 @@
 
     if (!url || !isValidAppsScriptUrl(url)) {
       $('lockUrlField').classList.remove('hidden');
-      showLockError('URL phải có dạng https://script.google.com/macros/s/.../exec');
+      let hint = 'Link phải có dạng https://script.google.com/macros/s/.../exec';
+      if (/docs\.google\.com\/spreadsheets/i.test(url)) {
+        hint = 'Bạn vừa dán link Google Sheet — cần dán link Web App đuôi /exec sau khi bấm Triển khai trong Apps Script.';
+      } else if (/\/dev(\?.*)?$/i.test(url)) {
+        hint = 'Đây là link thử nghiệm (/dev) — hãy copy link chính thức đuôi /exec.';
+      }
+      showLockError(hint);
       $('lockApiUrl').focus();
       return;
     }
@@ -5616,59 +5655,107 @@
     });
   }
 
-  async function copyCodeGsToClipboard() {
+  function syncCopyText(text) {
+    // Synchronous copy inside user tap gesture (works reliably on iPhone Safari!)
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
     try {
-      let txt = '';
-      try {
-        const res = await fetch('./Code.gs');
-        if (res.ok) {
-          const candidate = await res.text();
-          if (candidate && candidate.includes('function doPost') && !candidate.trim().startsWith('<!DOCTYPE')) {
-            txt = candidate;
-          }
-        }
-      } catch (_) {
-        // Fallback to GitHub raw below
-      }
-      if (!txt) {
-        const rawRes = await fetch('https://raw.githubusercontent.com/PhucTrung-Pham/chi-tieu-pwa/main/Code.gs');
-        if (rawRes.ok) txt = await rawRes.text();
-      }
-      if (!txt) throw new Error('Không đọc được Code.gs');
+      ok = document.execCommand('copy');
+    } catch (_) {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
 
+  async function copyCodeGsToClipboard() {
+    // If already pre-fetched, copy synchronously FIRST so iOS Safari never rejects with NotAllowedError!
+    if (cachedCodeGsText) {
+      let copied = false;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(cachedCodeGsText);
+          copied = true;
+        } catch (_) {
+          copied = syncCopyText(cachedCodeGsText);
+        }
+      } else {
+        copied = syncCopyText(cachedCodeGsText);
+      }
+      if (copied) {
+        showToast('Đã copy toàn bộ Code.gs! Dán vào Apps Script rồi bấm Lưu (💾) & Triển khai nhé.', 'success');
+        return;
+      }
+    }
+
+    const txt = await prefetchCodeGs();
+    if (!txt) {
+      showToast('Không tải được Code.gs — kiểm tra kết nối mạng.', 'error');
+      return;
+    }
+
+    let copied = false;
+    try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(txt);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = txt;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
+        copied = true;
       }
-      showToast('Đã copy toàn bộ Code.gs! Dán vào Apps Script rồi bấm Triển khai nhé.', 'success');
     } catch (_) {
-      showToast('Không copy tự động được — hãy mở file Code.gs trong repo GitHub.', 'error');
+      copied = syncCopyText(txt);
     }
+
+    if (copied) {
+      showToast('Đã copy toàn bộ Code.gs! Dán vào Apps Script rồi bấm Lưu (💾) & Triển khai nhé.', 'success');
+      return;
+    }
+
+    // Guaranteed fallback modal if iOS browser blocked async clipboard
+    const html =
+      '<div class="stack-sm">' +
+      '<p class="helper-text">Chạm vào khung dưới → Chọn tất cả → Sao chép:</p>' +
+      '<textarea id="manualCodeGsArea" class="input" rows="8" readonly></textarea>' +
+      '<button type="button" class="btn btn-primary btn-block" id="btnManualCopyAgain">Sao chép ngay</button>' +
+      '</div>';
+    openModal('Copy Code.gs', html, (body) => {
+      const area = body.querySelector('#manualCodeGsArea');
+      area.value = txt;
+      area.focus();
+      area.select();
+      body.querySelector('#btnManualCopyAgain').addEventListener('click', () => {
+        if (syncCopyText(txt)) {
+          closeModal();
+          showToast('Đã copy toàn bộ Code.gs!', 'success');
+        }
+      });
+    });
   }
 
   function openSelfHostGuideModal() {
+    prefetchCodeGs();
     const html =
       '<div class="stack-sm">' +
-      '<p class="helper-text"><strong>Mỗi người dùng có 1 Google Sheet riêng biệt 100% trên Google Drive cá nhân</strong> — chỉ mất ~1 phút thiết lập lần đầu:</p>' +
       '<ol class="guide-steps">' +
-      '<li>Bấm <strong>Mở Google Sheet mới</strong> (<code>sheets.new</code>) → vào <strong>Extensions → Apps Script</strong>, dán mã <code>Code.gs</code> và bấm Lưu.</li>' +
-      '<li>Bấm <strong>Triển khai → Tùy chọn triển khai mới → biểu tượng ⚙️ → Ứng dụng web</strong> (<em>Thực thi: Tôi</em>, <em>Quyền truy cập: Bất kỳ ai</em>) rồi copy URL đuôi <code>/exec</code>.</li>' +
-      '<li>Dán link <code>/exec</code> và gõ <strong>mã PIN muốn đặt</strong> ngay tại trang đầu Chi tiêu Pupi — app sẽ tự đặt PIN &amp; tự tạo đủ 6 bảng cho bạn!</li>' +
+      '<li>Bấm <strong>Mở Apps Script</strong> (tự tạo luôn file Google Sheet trên Drive của bạn — không cần tạo Sheet trước!) → xóa code mặc định, dán <code>Code.gs</code> rồi bấm <strong>Lưu (💾)</strong>.</li>' +
+      '<li>Bấm <strong>Triển khai → Tùy chọn triển khai mới → biểu tượng ⚙️ → Ứng dụng web</strong> (<em>Thực thi: Tôi</em>, <em>Quyền truy cập: Bất kỳ ai</em>) → bấm <strong>Triển khai</strong> &amp; cấp quyền → copy link đuôi <code>/exec</code>.</li>' +
+      '<li>Dán link <code>/exec</code> và gõ <strong>mã PIN muốn đặt</strong> ngay tại trang đầu Chi tiêu Pupi — app sẽ tự đặt PIN &amp; tự tạo đủ 6 bảng!</li>' +
       '</ol>' +
       '<div class="btn-row">' +
-      '<a href="https://sheets.new" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Mở Sheet mới</a>' +
+      '<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Mở Apps Script</a>' +
       '<button type="button" class="btn btn-secondary" id="btnCopyCodeGs">Copy Code.gs</button>' +
       '<button type="button" class="btn btn-primary" id="btnCloseGuide">Đã hiểu</button>' +
       '</div>' +
       '</div>';
 
-    openModal('Tự tạo sổ Chi tiêu Pupi riêng', html, (body) => {
+    openModal('Tạo sổ Google Sheets riêng', html, (body) => {
       body.querySelector('#btnCloseGuide').addEventListener('click', closeModal);
       body.querySelector('#btnCopyCodeGs').addEventListener('click', copyCodeGsToClipboard);
     });
@@ -5983,6 +6070,7 @@
         const willShow = box.classList.contains('hidden');
         box.classList.toggle('hidden', !willShow);
         if (willShow) {
+          prefetchCodeGs();
           $('lockUrlField').classList.remove('hidden');
           $('btnToggleLockUrl').textContent = 'Ẩn ô URL';
           $('lockApiUrl').focus();
