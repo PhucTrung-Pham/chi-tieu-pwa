@@ -84,6 +84,13 @@
       desc: 'Dự thu vs sức chi 6 tháng tới',
       previewSvg:
         '<svg viewBox="0 0 120 48"><line x1="6" y1="42" x2="114" y2="42" stroke="#cbd5e1" stroke-width="1.5"/><rect x="10" y="14" width="7" height="28" rx="1.5" fill="#059669"/><rect x="18" y="20" width="7" height="22" rx="1.5" fill="#dc2626"/><rect x="18" y="15" width="7" height="6" rx="1" fill="#f59e0b"/><rect x="36" y="14" width="7" height="28" rx="1.5" fill="#059669"/><rect x="44" y="22" width="7" height="20" rx="1.5" fill="#dc2626"/><rect x="62" y="14" width="7" height="28" rx="1.5" fill="#059669"/><rect x="70" y="18" width="7" height="24" rx="1.5" fill="#dc2626"/><rect x="70" y="11" width="7" height="8" rx="1" fill="#f59e0b"/><rect x="88" y="14" width="7" height="28" rx="1.5" fill="#059669"/><rect x="96" y="24" width="7" height="18" rx="1.5" fill="#dc2626"/><polyline points="14,12 40,10 66,8 92,5" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="3,2"/></svg>'
+    },
+    {
+      id: 'year_overview',
+      title: 'Tổng cả năm',
+      desc: '12 tháng, từng khoản & khoản lạ',
+      previewSvg:
+        '<svg viewBox="0 0 120 48"><rect x="6" y="4" width="108" height="11" rx="3" fill="#1e3a5f"/><rect x="11" y="7.5" width="26" height="4" rx="2" fill="#e2e8f0"/><rect x="84" y="7.5" width="25" height="4" rx="2" fill="#fca5a5"/><rect x="6" y="19" width="108" height="7" rx="2" fill="#e2e8f0"/><rect x="11" y="21" width="22" height="3" rx="1.5" fill="#64748b"/><rect x="88" y="21" width="21" height="3" rx="1.5" fill="#dc2626"/><rect x="6" y="29" width="108" height="7" rx="2" fill="#e2e8f0"/><rect x="11" y="31" width="22" height="3" rx="1.5" fill="#64748b"/><rect x="80" y="31" width="29" height="3" rx="1.5" fill="#dc2626"/><rect x="6" y="39" width="108" height="7" rx="2" fill="#e2e8f0"/><rect x="11" y="41" width="22" height="3" rx="1.5" fill="#64748b"/><rect x="92" y="41" width="17" height="3" rx="1.5" fill="#059669"/></svg>'
     }
   ];
 
@@ -5534,7 +5541,7 @@
           saveDashboardOrder(DASHBOARD_WIDGETS.map((w) => w.id));
           renderOverview();
           renderGalleryBody(root);
-          showToast('Đã thêm toàn bộ 8 biểu đồ vào Tổng quan.', 'success');
+          showToast('Đã thêm toàn bộ ' + DASHBOARD_WIDGETS.length + ' biểu đồ vào Tổng quan.', 'success');
           return;
         }
         if (ev.target.closest('#btnGalleryClearAll')) {
@@ -6262,7 +6269,7 @@
       '<label class="field-label-sm" for="fbShMode">Chế độ xem Tổng quan cho người nhận</label>' +
       '<select id="fbShMode" class="input">' +
       '<option value="simple" selected>Đơn giản (gọn nhẹ, ẩn biểu đồ)</option>' +
-      '<option value="full">Đầy đủ (bật đủ 9 Dashboard)</option>' +
+      '<option value="full">Đầy đủ (bật đủ ' + DASHBOARD_WIDGETS.length + ' Dashboard)</option>' +
       '</select>' +
       '</div>' +
       '<label class="switch-label">' +

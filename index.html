@@ -418,17 +418,6 @@
             </div>
           </div>
 
-          <!-- Whole-year totals, each month opens to every item behind its numbers -->
-          <div class="card stack-sm" id="ovYearCard">
-            <div class="section-header">
-              <h2 class="section-title" id="ovYearTitle">Tổng cả năm</h2>
-              <div class="year-nav">
-                <button type="button" class="tx-act-btn" id="btnPrevYear">‹ Năm trước</button>
-                <button type="button" class="tx-act-btn" id="btnNextYear">Năm sau ›</button>
-              </div>
-            </div>
-            <div id="ovYearWrap" class="stack-sm"></div>
-          </div>
 
           <!-- Dynamic User-Picked Dashboards Container (Empty by default!) -->
           <div id="ovDashboardsContainer" class="stack-md">
@@ -613,6 +602,26 @@
               <div id="ovForecastKpis" class="burn-grid"></div>
               <div id="ovForecastChartWrap" class="chart-wrap"></div>
               <div id="ovForecastTable" class="forecast-table"></div>
+            </div>
+
+            <!-- Dashboard 10: Whole-year totals, each month opens to every item behind its numbers -->
+            <div class="card stack-sm dash-widget-card hidden" id="ovYearCard" data-dashboard-id="year_overview">
+              <div class="dash-reorder-bar">
+                <span class="dash-drag-handle" title="Kéo để đổi vị trí">☰ Kéo đổi vị trí</span>
+                <div class="dash-order-actions">
+                  <button type="button" class="dash-ord-btn" data-move-dash="up" aria-label="Đưa lên">▲</button>
+                  <button type="button" class="dash-ord-btn" data-move-dash="down" aria-label="Đưa xuống">▼</button>
+                  <button type="button" class="dash-ord-btn danger" data-remove-dash="year_overview" aria-label="Gỡ biểu đồ">✕</button>
+                </div>
+              </div>
+              <div class="section-header">
+                <h2 class="section-title" id="ovYearTitle">Tổng cả năm</h2>
+                <div class="year-nav">
+                  <button type="button" class="tx-act-btn" id="btnPrevYear">‹ Năm trước</button>
+                  <button type="button" class="tx-act-btn" id="btnNextYear">Năm sau ›</button>
+                </div>
+              </div>
+              <div id="ovYearWrap" class="stack-sm"></div>
             </div>
           </div>
 
