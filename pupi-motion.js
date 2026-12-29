@@ -44,15 +44,6 @@
       'Chuyền tiền qua lại thật nhịp nhàng 💫',
       'Túi này sang túi kia, tổng vẫn y nguyên 🐾'
     ],
-    helmetOn: [
-      'Bật khiên phi hành gia bảo vệ ví! 🚀',
-      'Chế độ mèo vũ trụ Skyranger đã kích hoạt ✨',
-      'Đội mũ kính rồi, không ai trộm tiền được đâu!'
-    ],
-    helmetOff: [
-      'Mở mũ hít thở xíu nào 🐾',
-      '2 boss đã hạ cánh an toàn!'
-    ],
     pinHide: [
       'Che mắt rồi nha, không nhìn trộm PIN đâu 🙈'
     ],
@@ -62,7 +53,6 @@
   };
 
   let motionEnabled = true;
-  let helmetActive = false;
   let currentEntryType = 'expense';
   let currentEntryAmount = 0;
   let quipIdx = 0;
@@ -561,7 +551,7 @@
       lockScreen.appendChild(dot);
     }
 
-    // Render interactive 2-cat space-orb stage + Skyranger glass dome + tactile PUSH/BOOP button
+    // Render interactive 2-cat starry deck (tap either cat to boop!)
     lockStageHost.innerHTML = `
       <div class="pupi-stage-deck" id="pupiLockDeck">
         <div class="pupi-stars" aria-hidden="true">
@@ -572,57 +562,12 @@
         <div class="pupi-stage-cats" id="pupiLockCats">
           ${buildCatDuoSVG('lock', 'full')}
         </div>
-        <!-- Glowing Glass Space-Helmet Dome (Skyranger homage!) -->
-        <div class="pupi-glass-dome" id="pupiGlassDome" aria-hidden="true">
-          <div class="pupi-dome-sheen"></div>
-          <div class="pupi-dome-rim"></div>
-        </div>
-        <!-- Tactile Glowing PUSH/BOOP Button -->
-        <button type="button" class="pupi-push-btn" id="btnPupiHelmet" aria-pressed="false" title="Bấm đội mũ vũ trụ cho 2 bé mèo!">
-          <span>PUSH</span>
-        </button>
       </div>
     `;
 
     registerStage(lockStageHost);
 
     const deck = document.getElementById('pupiLockDeck');
-    const dome = document.getElementById('pupiGlassDome');
-    const pushBtn = document.getElementById('btnPupiHelmet');
-
-    function toggleHelmet(forceState) {
-      helmetActive = typeof forceState === 'boolean' ? forceState : !helmetActive;
-      pushBtn.classList.toggle('is-on', helmetActive);
-      pushBtn.setAttribute('aria-pressed', helmetActive ? 'true' : 'false');
-      deck.classList.toggle('helmet-on', helmetActive);
-
-      if (!isReduced() && Element.prototype.animate) {
-        pushBtn.animate(
-          [{ transform: 'translateX(-50%) scale(1)' }, { transform: 'translateX(-50%) scale(0.86)', offset: 0.4 }, { transform: 'translateX(-50%) scale(1)' }],
-          { duration: 300, easing: 'ease-out' }
-        );
-        const kf = [
-          { opacity: 0, transform: 'translateY(-44px) scale(0.92)' },
-          { opacity: 1, transform: 'translateY(4px) scale(1.02)', offset: 0.72 },
-          { opacity: 1, transform: 'none' }
-        ];
-        dome.animate(helmetActive ? kf : kf.slice().reverse(), {
-          duration: 620,
-          easing: 'cubic-bezier(.2,.8,.2,1)',
-          fill: 'forwards'
-        });
-      } else {
-        dome.style.opacity = helmetActive ? '1' : '0';
-      }
-
-      spawnBurst(deck, helmetActive ? 'helmet' : 'boop');
-      showStageSpeech(lockStageHost, pickQuip(helmetActive ? 'helmetOn' : 'helmetOff'), 2600);
-    }
-
-    pushBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleHelmet();
-    });
 
     // Tapping either cat directly boops them!
     lockStageHost.querySelectorAll('.pupi-cat').forEach((catEl) => {
@@ -713,7 +658,6 @@
     const title = document.getElementById('lockGreeting');
     const sub = document.getElementById('lockSubtitle');
     const switcher = document.getElementById('lockBackendSwitch');
-    const pushBtn = document.getElementById('btnPupiHelmet');
 
     if (stage) {
       stage.animate(
@@ -740,16 +684,6 @@
       switcher.animate(
         [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
         { duration: 540, delay: 300, easing: E, fill: 'backwards' }
-      );
-    }
-    if (pushBtn) {
-      pushBtn.animate(
-        [
-          { opacity: 0, transform: 'translateX(-50%) scale(0.5)' },
-          { opacity: 1, transform: 'translateX(-50%) scale(1.1)', offset: 0.7 },
-          { opacity: 1, transform: 'translateX(-50%) scale(1)' }
-        ],
-        { duration: 560, delay: 420, easing: 'ease-out', fill: 'backwards' }
       );
     }
   }
