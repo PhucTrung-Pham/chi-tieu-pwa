@@ -2988,12 +2988,18 @@
     const nextStartYM = addMonthsYM(curYM, 1);
     const schedNext6 = compute12MonthSchedule(nextStartYM, 'all').slice(0, 6);
     const rows = [];
-    let runningBal = balances.total;
+    // Bills of this month and earlier that are still unpaid must come out of today's cash first
+    const curMonthDue = compute12MonthSchedule(curYM, 'all')[0].remaining;
+    const overdueDue = computeOverdueTotal(curYM, 'all');
+    const dueNow = curMonthDue + overdueDue;
+    const startBal = balances.total - dueNow;
+    let runningBal = startBal;
     let total6Income = 0;
     let total6Spend = 0;
     let firstNegativeMonth = null;
     let recoveryMonth = null;
-    const startsNegative = balances.total < 0;
+    const startsNegative = startBal < 0;
+    const startLabel = dueNow > 0 ? 'số dư sau khi trả nợ đến hạn' : 'số dư hiện tại';
     let maxBarVal = 0;
 
     for (let i = 0; i < 6; i++) {
@@ -3032,7 +3038,7 @@
           : 'Nhập Thu nhập cố định ở tab Setting để dự báo 6 tháng tới';
     }
 
-    if (projectedIncome === 0 && total6Spend === 0) {
+    if (projectedIncome === 0 && total6Spend === 0 && dueNow === 0) {
       verdictEl.className = 'forecast-verdict neutral';
       verdictEl.textContent =
         'Chưa có thu nhập cố định và lịch trả sau tương lai. Vào tab Setting → Thu nhập cố định & Cảnh báo để nhập mức thu hàng tháng.';
@@ -3048,15 +3054,19 @@
         verdictEl.textContent = recoveryMonth
           ? 'Dự thu CAO HƠN sức chi tương lai (+' +
             formatVnd(avgNet) +
-            '/tháng). Với số dư hiện tại (' +
-            formatVnd(balances.total) +
+            '/tháng). Với ' +
+            startLabel +
+            ' (' +
+            formatVnd(startBal) +
             '), dự kiến đến ' +
             formatMonthVN(recoveryMonth) +
             ' sẽ hồi phục dương trở lại!'
           : 'Dự thu cao hơn sức chi (+' +
             formatVnd(avgNet) +
-            '/tháng), nhưng do số dư hiện tại đang âm ' +
-            formatVnd(balances.total) +
+            '/tháng), nhưng do ' +
+            startLabel +
+            ' đang âm ' +
+            formatVnd(startBal) +
             ', sau 6 tháng vẫn còn âm ' +
             formatVnd(runningBal) +
             '.';
@@ -3078,6 +3088,10 @@
         (firstNegativeMonth
           ? ' Nguy cơ âm tiền mặt từ ' + formatMonthVN(firstNegativeMonth) + ' — cần giảm chi hoặc hạn chế trả sau.'
           : ' Cần cân đối lại sức chi hàng tháng.');
+    } else if (startsNegative) {
+      verdictEl.className = 'forecast-verdict negative';
+      verdictEl.textContent =
+        'Dự thu chỉ vừa bằng sức chi, trong khi ' + startLabel + ' đang âm ' + formatVnd(startBal) + '.';
     } else {
       verdictEl.className = 'forecast-verdict neutral';
       verdictEl.textContent =
@@ -3213,7 +3227,26 @@
       chartWrap.innerHTML = '';
     }
 
-    tableEl.innerHTML = rows
+    const dueNowParts = [];
+    if (overdueDue > 0) dueNowParts.push('Quá hạn ' + formatVnd(overdueDue));
+    if (curMonthDue > 0) dueNowParts.push('Tháng này ' + formatVnd(curMonthDue));
+    const dueNowHtml =
+      dueNow > 0
+        ? '<div class="forecast-row">' +
+          '<div class="forecast-row-top"><strong>Nợ cần trả ngay</strong>' +
+          '<strong style="color:var(--expense)">' +
+          escapeHtml(formatVnd(-dueNow)) +
+          '</strong></div>' +
+          '<div class="forecast-row-sub"><span>' +
+          escapeHtml(dueNowParts.join(' · ')) +
+          '</span><span style="color:' +
+          (startBal >= 0 ? 'var(--text)' : 'var(--expense)') +
+          ';font-weight:700">Số dư: ' +
+          escapeHtml(formatVnd(startBal)) +
+          '</span></div></div>'
+        : '';
+
+    tableEl.innerHTML = dueNowHtml + rows
       .map((r) => {
         const netColor = r.net >= 0 ? 'var(--income)' : 'var(--expense)';
         const balColor = r.projectedBalance >= 0 ? 'var(--text)' : 'var(--expense)';
