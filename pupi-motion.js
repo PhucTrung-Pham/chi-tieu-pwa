@@ -829,9 +829,136 @@
               }
             );
           });
+          if (window.PupiMotion && window.PupiMotion.refreshScrolly) {
+            window.PupiMotion.refreshScrolly();
+          }
         });
       });
     });
+  }
+
+  /**
+   * 4B. 60fps Scrollytelling Depth Engine (Scroll Progress Beam, Layered Parallax, Card Story Reveals)
+   */
+  let scrollyObserver = null;
+  let focusObserver = null;
+
+  function observeScrollyTargets() {
+    if (!scrollyObserver || isReduced()) return;
+    const targets = document.querySelectorAll(
+      '#appMain .card, #appMain .kpi-card, #appMain .dash-widget-card, #appMain .deferred-ch-card, #appMain .schedule-row, #appMain .tx-item'
+    );
+    targets.forEach((el, idx) => {
+      if (!el.dataset.pupiStoryBound) {
+        el.dataset.pupiStoryBound = '1';
+        el.classList.add('pupi-story-card');
+        el.style.setProperty('--story-delay', Math.min((idx % 4) * 40, 120) + 'ms');
+        scrollyObserver.observe(el);
+        if (focusObserver && (el.classList.contains('card') || el.classList.contains('dash-widget-card'))) {
+          focusObserver.observe(el);
+        }
+      }
+      // Guarantee elements already inside the active viewport become visible immediately
+      if (!el.classList.contains('is-visible') && el.offsetParent !== null) {
+        const rect = el.getBoundingClientRect();
+        if (rect.top < window.innerHeight * 0.96 && rect.bottom > 0) {
+          el.classList.add('is-visible');
+        }
+      }
+    });
+  }
+
+  function initScrollytelling() {
+    const appHeader = document.getElementById('appHeader');
+    const progressEl = document.getElementById('pupiScrollProgress');
+    const depthBg = document.getElementById('pupiAppDepthBg');
+    const appMain = document.getElementById('appMain');
+
+    if ('IntersectionObserver' in window) {
+      scrollyObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-visible');
+            }
+          });
+        },
+        { threshold: 0.01, rootMargin: '0px 0px -10px 0px' }
+      );
+
+      focusObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            entry.target.classList.toggle('is-story-focus', entry.isIntersecting);
+          });
+        },
+        { threshold: 0.35, rootMargin: '-12% 0px -22% 0px' }
+      );
+    }
+
+    let scrollTicking = false;
+    const updateScrollDepth = () => {
+      scrollTicking = false;
+      const scrollY = window.scrollY || document.documentElement.scrollTop || (appMain ? appMain.scrollTop : 0) || 0;
+      const docHeight = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const progress = Math.max(0, Math.min(1, scrollY / docHeight));
+
+      if (appHeader) {
+        appHeader.classList.toggle('is-scrolled', scrollY > 12);
+      }
+
+      if (progressEl) {
+        progressEl.style.transform = 'scaleX(' + (isReduced() ? 0 : progress.toFixed(4)) + ')';
+      }
+
+      if (isReduced()) return;
+
+      // Ambient parallax depth blobs drift gently at distinct speeds
+      if (depthBg) {
+        const b1 = depthBg.querySelector('.depth-blob-1');
+        const b2 = depthBg.querySelector('.depth-blob-2');
+        if (b1) b1.style.transform = 'translate3d(' + (progress * 26).toFixed(1) + 'px,' + (-scrollY * 0.14).toFixed(1) + 'px,0)';
+        if (b2) b2.style.transform = 'translate3d(' + (-progress * 28).toFixed(1) + 'px,' + (-scrollY * 0.09).toFixed(1) + 'px,0)';
+      }
+
+      // Entry peeking cats subtle parallax depth ride
+      const peekWrap = document.getElementById('pupiEntryPeekWrap');
+      if (peekWrap && peekWrap.offsetParent !== null) {
+        const pClamp = Math.max(0, Math.min(1, scrollY / 150));
+        peekWrap.style.transform =
+          'translate3d(0,' + (pClamp * 14).toFixed(1) + 'px,0) scale(' + (1 - pClamp * 0.07).toFixed(3) + ')';
+      }
+
+      // Overview hero card subtle spatial depth recede as cards glide over it
+      const balanceHero = document.querySelector('#tab-overview.active .balance-hero');
+      if (balanceHero) {
+        const bClamp = Math.max(0, Math.min(1, scrollY / 240));
+        balanceHero.style.setProperty('--scroll-depth-y', (bClamp * 10).toFixed(1) + 'px');
+        balanceHero.style.setProperty('--scroll-depth-scale', (1 - bClamp * 0.032).toFixed(4));
+      }
+    };
+
+    const onScroll = () => {
+      if (!scrollTicking) {
+        scrollTicking = true;
+        requestAnimationFrame(updateScrollDepth);
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    if (appMain) {
+      appMain.addEventListener('scroll', onScroll, { passive: true });
+      if ('MutationObserver' in window) {
+        let mutTimer = null;
+        new MutationObserver(() => {
+          clearTimeout(mutTimer);
+          mutTimer = setTimeout(observeScrollyTargets, 80);
+        }).observe(appMain, { childList: true, subtree: true });
+      }
+    }
+
+    observeScrollyTargets();
+    updateScrollDepth();
   }
 
   /**
@@ -954,6 +1081,10 @@
 
     setEnabled(val) {
       setMotionEnabled(val, true);
+    },
+
+    refreshScrolly() {
+      observeScrollyTargets();
     }
   };
 
@@ -963,6 +1094,7 @@
     mountEntryPeekStage();
     bind3DTiltCards();
     bindTabMotion();
+    initScrollytelling();
     startGazeLoop();
 
     const toggleBtn = document.getElementById('btnToggleMotion');

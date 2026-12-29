@@ -14,7 +14,10 @@
     BUDGET_PLAN: 'chi_tieu_budget_plan',
     BACKEND_MODE: 'chi_tieu_backend_mode',
     FB_CONFIG: 'chi_tieu_fb_config',
-    FB_BOOK_ID: 'chi_tieu_fb_book_id'
+    FB_BOOK_ID: 'chi_tieu_fb_book_id',
+    FB_REMEMBER: 'chi_tieu_fb_remember',
+    SHEETS_REMEMBER: 'chi_tieu_sheets_remember',
+    SHEETS_SAVED_PIN: 'chi_tieu_sheets_saved_pin'
   };
 
   const DASHBOARD_WIDGETS = [
@@ -697,6 +700,38 @@
     return fbAdapter;
   }
 
+  function getSheetsRememberPref() {
+    return localStorage.getItem(STORAGE_KEYS.SHEETS_REMEMBER) !== 'false';
+  }
+
+  function getFbRememberPref() {
+    return localStorage.getItem(STORAGE_KEYS.FB_REMEMBER) !== 'false';
+  }
+
+  function getSavedSheetsPin() {
+    if (!getSheetsRememberPref()) return '';
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SHEETS_SAVED_PIN);
+      if (!raw) return '';
+      return decodeURIComponent(atob(raw));
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function saveSheetsPinIfRemembered(pin, remember) {
+    localStorage.setItem(STORAGE_KEYS.SHEETS_REMEMBER, remember ? 'true' : 'false');
+    if (remember && pin) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.SHEETS_SAVED_PIN, btoa(encodeURIComponent(String(pin).trim())));
+      } catch (_) {
+        // ignore
+      }
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.SHEETS_SAVED_PIN);
+    }
+  }
+
   function prewarmFirebase(forceReload) {
     const cfg = getFirebaseConfig();
     if (!cfg) return Promise.resolve(null);
@@ -708,7 +743,7 @@
     }
     fbInitPromise = (async () => {
       const adapter = await loadFirebaseAdapter();
-      await adapter.initFirebase(cfg);
+      await adapter.initFirebase(cfg, { rememberLogin: getFbRememberPref() });
       fbInitialized = true;
       return adapter;
     })().catch((err) => {
@@ -738,6 +773,7 @@
     localStorage.removeItem(STORAGE_KEYS.API_URL);
     localStorage.removeItem(STORAGE_KEYS.LEGACY_API_PIN);
     localStorage.removeItem(STORAGE_KEYS.PIN_VERIFIER);
+    localStorage.removeItem(STORAGE_KEYS.SHEETS_SAVED_PIN);
     localStorage.removeItem(STORAGE_KEYS.CACHE);
     state.sessionPin = '';
     state.unlocked = false;
@@ -909,6 +945,9 @@
     $('btnToggleLockUrl').textContent = 'Đổi sổ Google Sheets';
     $('lockPinInput').value = '';
     setSecretMasked($('lockPinInput'), $('btnToggleLockPinMask'), true);
+    if ($('cbSheetsRememberLogin')) $('cbSheetsRememberLogin').checked = getSheetsRememberPref();
+    if ($('cbFbRememberLogin')) $('cbFbRememberLogin').checked = getFbRememberPref();
+    if ($('sheetTemplateBox')) $('sheetTemplateBox').classList.add('hidden');
     $('lockError').classList.add('hidden');
     $('lockError').textContent = '';
 
@@ -998,6 +1037,8 @@
 
     const btn = $('btnFbGoogleSignIn');
     const inviteCode = ($('fbLockInviteInput').value || '').trim().toUpperCase();
+    const rememberFb = $('cbFbRememberLogin') ? $('cbFbRememberLogin').checked : getFbRememberPref();
+    localStorage.setItem(STORAGE_KEYS.FB_REMEMBER, rememberFb ? 'true' : 'false');
     btn.disabled = true;
     $('fbLockError').classList.add('hidden');
 
@@ -1006,6 +1047,7 @@
     if (existing && fbInitialized) {
       btn.querySelector('span').textContent = 'Đang mở sổ của bạn...';
       try {
+        if (fbAdapter.setAuthRemember) await fbAdapter.setAuthRemember(rememberFb);
         await finishFirebaseUnlock(inviteCode);
         showToast('Đã mở lại phiên Cloud Data đã lưu!', 'success');
         return;
@@ -1097,6 +1139,9 @@
     state.unlocked = false;
     closeModal();
     $('cfgApiPin').value = '';
+    if ($('btnFbGoogleSignIn')) {
+      $('btnFbGoogleSignIn').disabled = false;
+    }
     setSyncBadge('', 'Đã khóa');
     renderLockScreen(noticeText || 'Ứng dụng đã được khóa.');
   }
@@ -1120,6 +1165,7 @@
       return;
     }
 
+    const rememberSheets = $('cbSheetsRememberLogin') ? $('cbSheetsRememberLogin').checked : getSheetsRememberPref();
     $('lockError').classList.add('hidden');
 
     // Fast Path (0ms Instant Unlock): verify against salted SHA-256 local hash,
@@ -1127,6 +1173,7 @@
     const fastMatched = await matchesLocalPinVerifier(url, pin);
     if (fastMatched) {
       saveConnectionConfig(url, pin);
+      saveSheetsPinIfRemembered(pin, rememberSheets);
       loadCachedData();
       ensureValidEntrySelections();
       renderAll();
@@ -1149,13 +1196,45 @@
     try {
       const data = await apiCallWithCredentials(url, pin, 'bootstrap', {});
       saveConnectionConfig(url, pin);
+      saveSheetsPinIfRemembered(pin, rememberSheets);
       await saveLocalPinVerifier(url, pin);
       applySyncedData(data);
       unlockAppUI();
       showToast('Mở khóa & đồng bộ thành công!', 'success');
     } catch (err) {
+      const errMsg = String((err && err.message) || '');
+      if (errMsg.includes('PIN_NOT_SET') || errMsg.includes('Chua cau hinh APP_PIN')) {
+        if (pin.length < 4 || pin.length > 32) {
+          showLockError('Sổ mới chưa có mã PIN — hãy nhập mã PIN từ 4 đến 32 ký tự để khởi tạo.');
+          return;
+        }
+        const okSetup = await showConfirmModal({
+          title: 'Đặt mã PIN cho sổ mới?',
+          message:
+            'Google Sheet này vừa tạo và chưa có mã PIN bảo mật. Đặt mã PIN bạn vừa nhập làm mã bảo mật chính thức và tự tạo đủ 6 bảng dữ liệu luôn nhé?',
+          confirmText: 'Đặt PIN & Mở sổ',
+          danger: false
+        });
+        if (!okSetup) return;
+        try {
+          btn.disabled = true;
+          btn.textContent = 'Đang đặt PIN & tạo 6 bảng...';
+          const initData = await apiCallWithCredentials(url, pin, 'setupPin', { pin });
+          saveConnectionConfig(url, pin);
+          saveSheetsPinIfRemembered(pin, rememberSheets);
+          await saveLocalPinVerifier(url, pin);
+          applySyncedData(initData);
+          unlockAppUI();
+          showToast('Đã đặt mã PIN, khởi tạo 6 bảng & mở sổ thành công!', 'success');
+          return;
+        } catch (setupErr) {
+          state.sessionPin = '';
+          showLockError((setupErr && setupErr.message) || 'Không thể đặt mã PIN cho sổ mới.');
+          return;
+        }
+      }
       state.sessionPin = '';
-      showLockError(err.message || 'Mã PIN không đúng hoặc không thể kết nối Google Sheets.');
+      showLockError(errMsg || 'Mã PIN không đúng hoặc không thể kết nối Google Sheets.');
       $('lockPinInput').value = '';
       $('lockPinInput').focus();
     } finally {
@@ -5491,43 +5570,61 @@
     });
   }
 
+  async function copyCodeGsToClipboard() {
+    try {
+      let txt = '';
+      try {
+        const res = await fetch('./Code.gs');
+        if (res.ok) {
+          const candidate = await res.text();
+          if (candidate && candidate.includes('function doPost') && !candidate.trim().startsWith('<!DOCTYPE')) {
+            txt = candidate;
+          }
+        }
+      } catch (_) {
+        // Fallback to GitHub raw below
+      }
+      if (!txt) {
+        const rawRes = await fetch('https://raw.githubusercontent.com/PhucTrung-Pham/chi-tieu-pwa/main/Code.gs');
+        if (rawRes.ok) txt = await rawRes.text();
+      }
+      if (!txt) throw new Error('Không đọc được Code.gs');
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(txt);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast('Đã copy toàn bộ Code.gs! Dán vào Apps Script rồi bấm Triển khai nhé.', 'success');
+    } catch (_) {
+      showToast('Không copy tự động được — hãy mở file Code.gs trong repo GitHub.', 'error');
+    }
+  }
+
   function openSelfHostGuideModal() {
     const html =
       '<div class="stack-sm">' +
-      '<p class="helper-text"><strong>Mỗi người dùng có 1 Google Sheet riêng biệt 100% trên Google Drive cá nhân</strong> — chỉ mất ~1 phút thiết lập lần đầu (những lần sau chỉ cần gõ PIN):</p>' +
+      '<p class="helper-text"><strong>Mỗi người dùng có 1 Google Sheet riêng biệt 100% trên Google Drive cá nhân</strong> — chỉ mất ~1 phút thiết lập lần đầu:</p>' +
       '<ol class="guide-steps">' +
-      '<li>Tạo bản sao từ <strong>Google Sheet mẫu (<code>/copy</code>)</strong> (hoặc tạo Sheet mới → mở <strong>Extensions → Apps Script</strong>, dán <code>Code.gs</code> và bấm Lưu).</li>' +
-      '<li>Ngay trên thanh menu Google Sheet, bấm <strong>Chi tiêu Pupi → 1. Đặt / Đổi mã PIN bảo mật</strong> (tự lưu <code>APP_PIN</code>, tự cấp quyền và tự tạo đủ 6 bảng!).</li>' +
-      '<li>Mở <strong>Extensions → Apps Script → Triển khai → Tùy chọn triển khai mới → Ứng dụng web</strong> (<em>Thực thi: Tôi</em>, <em>Quyền truy cập: Bất kỳ ai</em>) rồi copy URL <code>/exec</code> dán vào app cùng mã PIN là xong!</li>' +
+      '<li>Bấm <strong>Mở Google Sheet mới</strong> (<code>sheets.new</code>) → vào <strong>Extensions → Apps Script</strong>, dán mã <code>Code.gs</code> và bấm Lưu.</li>' +
+      '<li>Bấm <strong>Triển khai → Tùy chọn triển khai mới → biểu tượng ⚙️ → Ứng dụng web</strong> (<em>Thực thi: Tôi</em>, <em>Quyền truy cập: Bất kỳ ai</em>) rồi copy URL đuôi <code>/exec</code>.</li>' +
+      '<li>Dán link <code>/exec</code> và gõ <strong>mã PIN muốn đặt</strong> ngay tại trang đầu Chi tiêu Pupi — app sẽ tự đặt PIN &amp; tự tạo đủ 6 bảng cho bạn!</li>' +
       '</ol>' +
       '<div class="btn-row">' +
-      '<button type="button" class="btn btn-secondary" id="btnCopyCodeGs">Copy nhanh Code.gs</button>' +
+      '<a href="https://sheets.new" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Mở Sheet mới</a>' +
+      '<button type="button" class="btn btn-secondary" id="btnCopyCodeGs">Copy Code.gs</button>' +
       '<button type="button" class="btn btn-primary" id="btnCloseGuide">Đã hiểu</button>' +
       '</div>' +
       '</div>';
 
     openModal('Tự tạo sổ Chi tiêu Pupi riêng', html, (body) => {
       body.querySelector('#btnCloseGuide').addEventListener('click', closeModal);
-      body.querySelector('#btnCopyCodeGs').addEventListener('click', async () => {
-        try {
-          const res = await fetch('./Code.gs');
-          if (!res.ok) throw new Error('Không đọc được Code.gs');
-          const txt = await res.text();
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(txt);
-          } else {
-            const ta = document.createElement('textarea');
-            ta.value = txt;
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            ta.remove();
-          }
-          showToast('Đã copy toàn bộ Code.gs! Chỉ cần dán vào Apps Script.', 'success');
-        } catch (_) {
-          showToast('Không copy tự động được — hãy mở file Code.gs trong repo.', 'error');
-        }
-      });
+      body.querySelector('#btnCopyCodeGs').addEventListener('click', copyCodeGsToClipboard);
     });
   }
 
@@ -5833,6 +5930,43 @@
       $('btnToggleLockUrl').textContent = hidden ? 'Đổi sổ Google Sheets' : 'Ẩn ô URL';
       if (!hidden) $('lockApiUrl').focus();
     });
+    if ($('btnCreateSheetTemplate')) {
+      $('btnCreateSheetTemplate').addEventListener('click', () => {
+        const box = $('sheetTemplateBox');
+        if (!box) return;
+        const willShow = box.classList.contains('hidden');
+        box.classList.toggle('hidden', !willShow);
+        if (willShow) {
+          $('lockUrlField').classList.remove('hidden');
+          $('btnToggleLockUrl').textContent = 'Ẩn ô URL';
+          $('lockApiUrl').focus();
+        }
+      });
+    }
+    if ($('btnCloseSheetTemplate')) {
+      $('btnCloseSheetTemplate').addEventListener('click', () => {
+        $('sheetTemplateBox').classList.add('hidden');
+      });
+    }
+    if ($('btnQuickCopyCodeGs')) {
+      $('btnQuickCopyCodeGs').addEventListener('click', copyCodeGsToClipboard);
+    }
+    if ($('cbSheetsRememberLogin')) {
+      $('cbSheetsRememberLogin').addEventListener('change', (e) => {
+        const checked = Boolean(e.target.checked);
+        localStorage.setItem(STORAGE_KEYS.SHEETS_REMEMBER, checked ? 'true' : 'false');
+        if (!checked) localStorage.removeItem(STORAGE_KEYS.SHEETS_SAVED_PIN);
+      });
+    }
+    if ($('cbFbRememberLogin')) {
+      $('cbFbRememberLogin').addEventListener('change', async (e) => {
+        const checked = Boolean(e.target.checked);
+        localStorage.setItem(STORAGE_KEYS.FB_REMEMBER, checked ? 'true' : 'false');
+        if (fbAdapter && fbInitialized && fbAdapter.setAuthRemember) {
+          await fbAdapter.setAuthRemember(checked);
+        }
+      });
+    }
     $('btnOpenSelfHostGuide').addEventListener('click', openSelfHostGuideModal);
 
     // Bottom tab navigation
@@ -6557,6 +6691,25 @@
       }
     }
 
+    // Auto-unlock Data cá nhân (Google Sheets) if user checked "Lưu đăng nhập trên thiết bị này"
+    const rememberedSheetsUrl = getSavedApiUrl();
+    const rememberedSheetsPin = getSavedSheetsPin();
+    if (
+      !redirectPending &&
+      !importedFromLink &&
+      !state.pendingFbInvite &&
+      savedMode === 'sheets' &&
+      rememberedSheetsUrl &&
+      rememberedSheetsPin
+    ) {
+      saveConnectionConfig(rememberedSheetsUrl, rememberedSheetsPin);
+      ensureValidEntrySelections();
+      renderAll();
+      unlockAppUI();
+      setSyncBadge('loading', 'Đang đồng bộ nền...');
+      syncFromServer(true);
+    }
+
     if (getFirebaseConfig()) {
       (async () => {
         const btn = $('btnFbGoogleSignIn');
@@ -6578,6 +6731,8 @@
                 // ignore
               }
               await finishFirebaseUnlock(savedRedirectInvite || state.pendingFbInvite);
+              if (btn) btn.disabled = false;
+              updateFbLockSessionUI();
               if (redirectPending) {
                 showToast('Đã đăng nhập Google & kết nối Cloud Data!', 'success');
               }

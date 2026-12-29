@@ -128,7 +128,7 @@ function calcSchedule(dateStr, amount, installments, monthlyRate, chObj) {
   };
 }
 
-export async function initFirebase(configObj) {
+export async function initFirebase(configObj, options) {
   if (!configObj || !configObj.apiKey || !configObj.projectId) {
     throw new Error('Cấu hình Firebase thiếu apiKey hoặc projectId.');
   }
@@ -146,11 +146,8 @@ export async function initFirebase(configObj) {
     appInstance = s.initializeApp(configObj);
   }
   auth = s.getAuth(appInstance);
-  try {
-    await s.setPersistence(auth, s.browserLocalPersistence);
-  } catch (_) {
-    // Fallback gracefully if browser restricts persistent storage
-  }
+  const remember = !options || options.rememberLogin !== false;
+  await setAuthRemember(remember);
   if (!db) {
     try {
       db = s.initializeFirestore(appInstance, {
@@ -163,6 +160,16 @@ export async function initFirebase(configObj) {
     }
   }
   return { auth, db };
+}
+
+export async function setAuthRemember(remember) {
+  if (!auth) return;
+  const s = await loadSdk();
+  try {
+    await s.setPersistence(auth, remember ? s.browserLocalPersistence : s.browserSessionPersistence);
+  } catch (_) {
+    // Fallback gracefully if browser restricts persistent storage
+  }
 }
 
 export function getCurrentUserSummary() {

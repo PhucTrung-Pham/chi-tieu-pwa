@@ -8,7 +8,6 @@
       "firebase.json",
       ".firebaserc",
       "firestore.rules",
-      "Code.gs",
       "CLAUDE.md",
       "CONTEXT.md",
       "**/.*",

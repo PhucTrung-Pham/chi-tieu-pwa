@@ -99,7 +99,7 @@ function doGet() {
   return jsonResponse_(true, {
     service: 'chi-tieu-pwa',
     status: 'ready',
-    version: '2.0.0'
+    version: '2.1.0'
   }, null);
 }
 
@@ -184,10 +184,27 @@ function doPost(e) {
     var expectedPin = PropertiesService.getScriptProperties().getProperty('APP_PIN');
 
     if (!expectedPin || !String(expectedPin).trim()) {
+      // Allow secure ONE-TIME first-run PIN setup right from the PWA front page
+      // ONLY when APP_PIN has never been configured yet.
+      if (action === 'setupPin') {
+        var initPin = String((payload && payload.pin) || (body && body.pin) || '').trim();
+        if (initPin.length < 4 || initPin.length > 32) {
+          return jsonResponse_(false, null, 'Ma PIN khoi tao phai tu 4 den 32 ky tu.');
+        }
+        return withLock_(function () {
+          var recheck = PropertiesService.getScriptProperties().getProperty('APP_PIN');
+          if (recheck && String(recheck).trim()) {
+            return jsonResponse_(false, null, 'So nay da co ma PIN tu truoc.');
+          }
+          PropertiesService.getScriptProperties().setProperty('APP_PIN', initPin);
+          ensureSheets_();
+          return handleBootstrap_();
+        });
+      }
       return jsonResponse_(
         false,
-        null,
-        'Chua cau hinh APP_PIN trong Script Properties cua Apps Script.'
+        { code: 'PIN_NOT_SET' },
+        'PIN_NOT_SET: So moi chua dat ma PIN. Hay nhap ma PIN ban muon dat ngay tai trang dau app.'
       );
     }
 

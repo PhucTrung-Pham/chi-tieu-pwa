@@ -3788,3 +3788,204 @@ button {
   box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.22);
   flex-shrink: 0;
 }
+
+
+/* ==================== REMEMBER LOGIN CHECKBOX & SHEET TEMPLATE BOX ==================== */
+.remember-login-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 2px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.remember-login-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sheet-template-box {
+  background: var(--accent-box-bg);
+  border: 1.5px solid var(--accent-box-border);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: pupiFadeSlideDown 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root[data-dark="true"] .sheet-template-box {
+  background: rgba(15, 118, 110, 0.14);
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+.sheet-template-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.sheet-template-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--text-muted);
+}
+
+.sheet-template-tip code {
+  background: rgba(15, 23, 42, 0.08);
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 11.5px;
+}
+
+:root[data-dark="true"] .sheet-template-tip code {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+@keyframes pupiFadeSlideDown {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ==================== SCROLLYTELLING DEPTH SYSTEM ==================== */
+.pupi-app-depth-bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.depth-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(64px);
+  opacity: 0.13;
+  will-change: transform;
+}
+
+:root[data-dark="true"] .depth-blob {
+  opacity: 0.22;
+}
+
+.depth-blob-1 {
+  width: 300px;
+  height: 300px;
+  top: 72px;
+  right: -95px;
+  background: radial-gradient(circle, var(--primary) 0%, transparent 72%);
+}
+
+.depth-blob-2 {
+  width: 260px;
+  height: 260px;
+  bottom: 90px;
+  left: -85px;
+  background: radial-gradient(circle, #818cf8 0%, var(--primary) 45%, transparent 75%);
+}
+
+.app-main {
+  position: relative;
+  z-index: 1;
+}
+
+/* Hairline Luminous Scroll Progress Bar under Header */
+.pupi-scroll-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: linear-gradient(90deg, var(--primary), #38bdf8, #f472b6);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+  opacity: 0.9;
+  will-change: transform;
+}
+
+.app-header {
+  transition: box-shadow 0.26s ease, background-color 0.26s ease;
+}
+
+.app-header.is-scrolled {
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-dark="true"] .app-header.is-scrolled {
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* Scroll-Driven Depth on Overview Balance Hero */
+:root:not([data-pupi-motion="off"]) #tab-overview.active .balance-hero {
+  transform:
+    perspective(900px)
+    translate3d(0, var(--scroll-depth-y, 0px), 0)
+    scale(var(--scroll-depth-scale, 1))
+    rotateX(var(--tilt-rx, 0deg))
+    rotateY(var(--tilt-ry, 0deg));
+}
+
+/* Scrollytelling Card Choreography (Depth Rise + Focal Elevation) */
+:root:not([data-pupi-motion="off"]) .pupi-story-card {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0) scale(0.968);
+  filter: blur(2.5px);
+  transition:
+    opacity 0.52s cubic-bezier(0.2, 0.8, 0.2, 1) var(--story-delay, 0ms),
+    transform 0.58s cubic-bezier(0.2, 0.8, 0.2, 1) var(--story-delay, 0ms),
+    filter 0.46s ease var(--story-delay, 0ms),
+    box-shadow 0.36s ease;
+}
+
+:root:not([data-pupi-motion="off"]) .pupi-story-card.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0);
+}
+
+:root:not([data-pupi-motion="off"]) .card.pupi-story-card.is-visible.is-story-focus,
+:root:not([data-pupi-motion="off"]) .dash-widget-card.pupi-story-card.is-visible.is-story-focus {
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-dark="true"]:not([data-pupi-motion="off"]) .card.pupi-story-card.is-visible.is-story-focus,
+:root[data-dark="true"]:not([data-pupi-motion="off"]) .dash-widget-card.pupi-story-card.is-visible.is-story-focus {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(148, 163, 184, 0.14);
+}
+
+:root[data-pupi-motion="off"] .pupi-app-depth-bg,
+:root[data-pupi-motion="off"] .pupi-scroll-progress {
+  display: none !important;
+}
+
+:root[data-pupi-motion="off"] .pupi-story-card {
+  opacity: 1 !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pupi-app-depth-bg,
+  .pupi-scroll-progress {
+    display: none !important;
+  }
+  .pupi-story-card {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
+}

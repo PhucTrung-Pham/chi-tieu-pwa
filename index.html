@@ -33,6 +33,25 @@
 
       <!-- Mode 1: Google Sheets Form -->
       <form id="lockForm" class="stack-sm" autocomplete="off">
+        <!-- Quick Inline Sheet Template Setup right on Page 1 -->
+        <div class="sheet-template-box hidden" id="sheetTemplateBox">
+          <div class="sheet-template-head">
+            <strong>Tạo sổ Google Sheet riêng (3 bước nhanh)</strong>
+            <button type="button" class="btn-link" id="btnCloseSheetTemplate">Thu gọn</button>
+          </div>
+          <div class="btn-row">
+            <a href="https://sheets.new" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" id="btnOpenNewSheet">
+              1. Mở Sheet mẫu mới
+            </a>
+            <button type="button" class="btn btn-sm btn-secondary" id="btnQuickCopyCodeGs">
+              2. Copy Code.gs
+            </button>
+          </div>
+          <p class="sheet-template-tip">
+            <strong>3.</strong> Trong Sheet vừa mở: vào <em>Extensions → Apps Script</em>, dán <code>Code.gs</code> → bấm <em>Triển khai → Ứng dụng web</em> (Thực thi: <strong>Tôi</strong>, Quyền: <strong>Bất kỳ ai</strong>) → copy link <code>/exec</code> dán xuống ô dưới &amp; gõ <strong>mã PIN muốn đặt</strong> là tự khởi tạo luôn!
+          </p>
+        </div>
+
         <div class="field" id="lockUrlField">
           <label class="field-label-sm" for="lockApiUrl">Web App URL (/exec)</label>
           <input
@@ -45,7 +64,7 @@
         </div>
 
         <div class="field">
-          <label class="field-label-sm" for="lockPinInput">Mã PIN bảo mật</label>
+          <label class="field-label-sm" for="lockPinInput">Mã PIN bảo mật (hoặc tự đặt PIN cho sổ mới)</label>
           <div class="input-secret-wrap">
             <input
               type="password"
@@ -60,15 +79,24 @@
           </div>
         </div>
 
+        <label class="remember-login-row" for="cbSheetsRememberLogin">
+          <input type="checkbox" id="cbSheetsRememberLogin" checked>
+          <span>Lưu đăng nhập trên thiết bị này</span>
+        </label>
+
         <div class="lock-error hidden" id="lockError" role="alert"></div>
 
         <button type="submit" class="btn btn-primary btn-lg btn-block" id="btnUnlockApp">
           Mở khóa &amp; Đồng bộ
         </button>
 
+        <button type="button" class="btn btn-secondary btn-block" id="btnCreateSheetTemplate">
+          + Tạo Sheet mẫu &amp; Đặt PIN ngay
+        </button>
+
         <div class="lock-footer-actions">
           <button type="button" class="btn-link hidden" id="btnToggleLockUrl">Đổi sổ Google Sheets</button>
-          <button type="button" class="btn-link" id="btnOpenSelfHostGuide">Tự tạo sổ riêng cho bạn?</button>
+          <button type="button" class="btn-link" id="btnOpenSelfHostGuide">Xem hướng dẫn chi tiết</button>
         </div>
       </form>
 
@@ -102,6 +130,11 @@
           >
         </div>
 
+        <label class="remember-login-row" for="cbFbRememberLogin">
+          <input type="checkbox" id="cbFbRememberLogin" checked>
+          <span>Lưu đăng nhập trên thiết bị này</span>
+        </label>
+
         <div class="lock-error hidden" id="fbLockError" role="alert"></div>
 
         <button type="button" class="btn btn-google btn-lg btn-block" id="btnFbGoogleSignIn">
@@ -124,8 +157,15 @@
   </div>
 
   <div class="app-shell locked" id="appShell">
+    <!-- Subtle Scrollytelling Ambient Depth Layer -->
+    <div class="pupi-app-depth-bg" id="pupiAppDepthBg" aria-hidden="true">
+      <span class="depth-blob depth-blob-1"></span>
+      <span class="depth-blob depth-blob-2"></span>
+    </div>
+
     <!-- Top Header -->
-    <header class="app-header">
+    <header class="app-header" id="appHeader">
+      <div class="pupi-scroll-progress" id="pupiScrollProgress" aria-hidden="true"></div>
       <div class="header-inner">
         <div class="header-title-wrap">
           <h1 class="app-title" id="headerTitle">Nhập giao dịch</h1>
