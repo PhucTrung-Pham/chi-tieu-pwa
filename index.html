@@ -298,8 +298,9 @@
               <div class="deferred-toggle-row">
                 <label class="switch-label" for="txOldDebtToggle">
                   <input type="checkbox" id="txOldDebtToggle">
-                  <span>Dư nợ cũ (0% lãi)</span>
+                  <span>Dư nợ cũ</span>
                 </label>
+                <button type="button" class="info-tip-btn" data-info-tip="old_debt" aria-label="Giải thích dư nợ cũ">!</button>
               </div>
 
               <div class="old-debt-month-row hidden" id="oldDebtMonthRow">
@@ -313,7 +314,10 @@
                   <input type="number" id="txInstallments" class="input" inputmode="numeric" min="1" max="60" value="1">
                 </div>
                 <div class="field">
-                  <label class="field-label-sm" for="txMonthlyRatePct">Lãi suất / tháng (%)</label>
+                  <label class="field-label-sm label-with-tip" for="txMonthlyRatePct">
+                    <span>Lãi suất / tháng (%)</span>
+                    <button type="button" class="info-tip-btn" data-info-tip="monthly_rate" aria-label="Giải thích lãi suất">!</button>
+                  </label>
                   <input type="text" id="txMonthlyRatePct" class="input" inputmode="decimal" value="0">
                 </div>
               </div>
@@ -382,7 +386,10 @@
             </div>
             <div class="balance-members-grid" id="ovMembersBalanceGrid"></div>
             <div class="balance-deferred-row">
-              <span>Dư nợ trả sau chưa thanh toán</span>
+              <span class="label-with-tip">
+                <span>Dư nợ trả sau</span>
+                <button type="button" class="info-tip-btn info-tip-light" data-info-tip="deferred_debt" aria-label="Giải thích dư nợ trả sau">!</button>
+              </span>
               <strong id="ovTotalDeferredDebt">0 ₫</strong>
             </div>
             <div class="pupi-overview-mood mood-good" id="pupiOverviewMood">
@@ -582,7 +589,10 @@
                 </div>
               </div>
               <div class="field">
-                <label class="field-label-sm" for="ovForecastLivingInput">Chi cố định / tháng (VND)</label>
+                <label class="field-label-sm label-with-tip" for="ovForecastLivingInput">
+                  <span>Chi cố định / tháng (VND)</span>
+                  <button type="button" class="info-tip-btn" data-info-tip="budget_fixed" aria-label="Giải thích chi cố định">!</button>
+                </label>
                 <input type="text" id="ovForecastLivingInput" class="input input-sm" inputmode="numeric" placeholder="0">
               </div>
               <div id="ovForecastVerdict" class="forecast-verdict"></div>
@@ -616,15 +626,20 @@
           <!-- Channel Debt Summary Cards -->
           <div id="deferredChannelCards" class="stack-sm"></div>
 
-          <!-- 12-Month Billing Schedule -->
+          <!-- Selectable Billing Schedule (3T / 6T / 12T) -->
           <div class="card stack-sm">
             <div class="section-header">
-              <h2 class="section-title">Lịch sao kê 12 tháng</h2>
-              <div class="schedule-controls">
-                <select id="deferredChannelFilter" class="input input-sm" aria-label="Lọc theo kênh trả sau">
-                  <option value="all">Tất cả kênh</option>
-                </select>
+              <h2 class="section-title">Lịch sao kê</h2>
+              <div class="mini-segment" id="deferredRangeSwitch" role="tablist" aria-label="Số tháng hiển thị">
+                <button type="button" class="mini-seg-btn active" data-sched-months="3">3T</button>
+                <button type="button" class="mini-seg-btn" data-sched-months="6">6T</button>
+                <button type="button" class="mini-seg-btn" data-sched-months="12">12T</button>
               </div>
+            </div>
+            <div class="schedule-toolbar">
+              <select id="deferredChannelFilter" class="input input-sm" aria-label="Lọc theo phương thức trả sau">
+                <option value="all">Tất cả trả sau</option>
+              </select>
             </div>
             <div id="schedule12List" class="schedule-list"></div>
           </div>
@@ -632,7 +647,10 @@
           <!-- Installment Interest Calculator -->
           <div class="card stack-sm">
             <div class="section-header">
-              <h2 class="section-title">Máy tính lãi góp</h2>
+              <h2 class="section-title label-with-tip">
+                <span>Máy tính lãi góp</span>
+                <button type="button" class="info-tip-btn" data-info-tip="monthly_rate" aria-label="Giải thích công thức lãi góp">!</button>
+              </h2>
             </div>
 
             <div class="stack-sm" id="calcForm">
@@ -708,12 +726,18 @@
                 <input type="text" id="cfgFixedIncome" class="input" inputmode="numeric" placeholder="0">
               </div>
               <div class="field">
-                <label class="field-label-sm" for="cfgFixedExpense">Chi cố định / tháng</label>
+                <label class="field-label-sm label-with-tip" for="cfgFixedExpense">
+                  <span>Chi cố định / tháng</span>
+                  <button type="button" class="info-tip-btn" data-info-tip="budget_fixed" aria-label="Giải thích chi cố định">!</button>
+                </label>
                 <input type="text" id="cfgFixedExpense" class="input" inputmode="numeric" placeholder="0">
               </div>
             </div>
             <div class="field">
-              <label class="field-label-sm" for="cfgWarnPct">Ngưỡng cảnh báo (% thu nhập)</label>
+              <label class="field-label-sm label-with-tip" for="cfgWarnPct">
+                <span>Ngưỡng cảnh báo (% thu nhập)</span>
+                <button type="button" class="info-tip-btn" data-info-tip="budget_warn" aria-label="Giải thích ngưỡng cảnh báo">!</button>
+              </label>
               <input type="number" id="cfgWarnPct" class="input" inputmode="numeric" min="10" max="100" value="80">
             </div>
             <div class="btn-row">
@@ -897,6 +921,18 @@
         <button type="button" class="btn btn-secondary" id="btnConfirmCancel">Hủy</button>
         <button type="button" class="btn btn-danger" id="btnConfirmOk">Xóa</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Financial Term Info Popover (opens only when tapping "!") -->
+  <div class="info-tip-backdrop hidden" id="infoTipBackdrop" role="dialog" aria-modal="true" aria-labelledby="infoTipTitle">
+    <div class="info-tip-card">
+      <div class="info-tip-head">
+        <span class="info-tip-badge" aria-hidden="true">!</span>
+        <h3 class="info-tip-title" id="infoTipTitle">Thông tin</h3>
+        <button type="button" class="icon-btn-sm" id="btnCloseInfoTip" aria-label="Đóng">✕</button>
+      </div>
+      <p class="info-tip-body" id="infoTipBody"></p>
     </div>
   </div>
 

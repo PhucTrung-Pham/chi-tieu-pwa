@@ -198,6 +198,7 @@
     // Deferred tab UI state
     deferred: {
       channelFilter: 'all',
+      monthsCount: 3,
       expandedMonths: {}
     },
     // Settings tab UI state
@@ -4096,6 +4097,56 @@
       .join('');
   }
 
+  // ==================== FINANCIAL TERM INFO TIPS ("!") ====================
+  const INFO_TIPS = {
+    pay_kind: {
+      title: '2 loại phương thức thanh toán',
+      body: '• Trả trước (dùng ngay): trừ thẳng số dư ngay khi chi (tiền mặt, chuyển khoản, ví điện tử, thẻ ghi nợ...).\n• Dùng trước, trả sau: ghi vào dư nợ & chia kỳ sao kê (thẻ tín dụng, ví trả sau, mua trước trả sau...).'
+    },
+    old_debt: {
+      title: 'Dư nợ cũ',
+      body: 'Dùng cho khoản trả sau bạn đã mua từ trước khi dùng app. Hệ thống tự lùi ngày giao dịch để khớp kỳ sao kê và khóa lãi 0% (không tính trùng lãi).'
+    },
+    deferred_debt: {
+      title: 'Dư nợ trả sau',
+      body: 'Tổng số tiền (gốc + lãi dự kiến) của toàn bộ các khoản dùng trước trả sau chưa thanh toán.'
+    },
+    cutoff_day: {
+      title: 'Ngày chốt sao kê',
+      body: 'Giao dịch mua từ ngày chốt trở về trước sẽ tính vào kỳ gần nhất; mua sau ngày chốt sẽ tự động dời sang kỳ sao kê kế tiếp.'
+    },
+    due_offset: {
+      title: 'Cộng tháng đến hạn',
+      body: 'Số tháng cộng thêm từ tháng chốt để ra tháng phải thanh toán (ví dụ: +1 nghĩa là chốt tháng này, thanh toán vào tháng sau).'
+    },
+    monthly_rate: {
+      title: 'Lãi suất / tháng (%)',
+      body: 'Công thức trả góp mỗi kỳ = (Gốc ÷ số kỳ) + (Gốc × lãi suất/tháng). Nhập 0 nếu trả góp 0% lãi.'
+    },
+    budget_fixed: {
+      title: 'Chi cố định / tháng',
+      body: 'Mức chi sinh hoạt dự kiến hàng tháng dùng để tính dự báo 6 tháng tới. Không tự nhân các khoản chi đột biến 1 lần.'
+    },
+    budget_warn: {
+      title: 'Ngưỡng cảnh báo (%)',
+      body: 'Khi tổng chi trong tháng vượt tỷ lệ % này so với thu nhập cố định, app sẽ hiện cảnh báo trên trang Tổng quan.'
+    }
+  };
+
+  function openInfoTip(key) {
+    const tip = INFO_TIPS[key];
+    const backdrop = $('infoTipBackdrop');
+    if (!tip || !backdrop) return;
+    $('infoTipTitle').textContent = tip.title;
+    $('infoTipBody').textContent = tip.body;
+    backdrop.classList.remove('hidden');
+  }
+
+  function closeInfoTip() {
+    const backdrop = $('infoTipBackdrop');
+    if (backdrop) backdrop.classList.add('hidden');
+  }
+
   // ==================== TAB 3: DEFERRED (TRẢ SAU) ====================
   function renderDeferred() {
     const deferredChannels = getDeferredChannels();
@@ -4104,13 +4155,18 @@
     const filterSelect = $('deferredChannelFilter');
     const prevFilter = state.deferred.channelFilter;
     filterSelect.innerHTML =
-      '<option value="all">Tất cả kênh</option>' +
+      '<option value="all">Tất cả trả sau</option>' +
       deferredChannels
         .map((c) => '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.name) + '</option>')
         .join('');
     filterSelect.value =
       prevFilter === 'all' || deferredChannels.some((c) => c.id === prevFilter) ? prevFilter : 'all';
     state.deferred.channelFilter = filterSelect.value;
+
+    // Sync active month-range button (3T / 6T / 12T)
+    document.querySelectorAll('#deferredRangeSwitch [data-sched-months]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.schedMonths) === Number(state.deferred.monthsCount || 3));
+    });
 
     // Update calculator channel dropdown
     const calcSelect = $('calcChannel');
@@ -4119,7 +4175,7 @@
       ? deferredChannels
           .map((c) => '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.name) + '</option>')
           .join('')
-      : '<option value="">Không có kênh trả sau</option>';
+      : '<option value="">Chưa có trả sau</option>';
     if (prevCalcCh && deferredChannels.some((c) => c.id === prevCalcCh)) {
       calcSelect.value = prevCalcCh;
     }
@@ -4133,7 +4189,7 @@
     const container = $('deferredChannelCards');
     if (!channels.length) {
       container.innerHTML =
-        '<div class="card empty-hint">Chưa có kênh trả sau nào. Thêm SPayLater hoặc Thẻ tín dụng ở tab Setting.</div>';
+        '<div class="card empty-hint">Chưa có phương thức trả sau nào. Thêm ở tab Setting.</div>';
       return;
     }
 
@@ -4201,7 +4257,8 @@
 
   function renderSchedule12Months() {
     const startYM = getCurrentMonthStr();
-    const schedule = compute12MonthSchedule(startYM, state.deferred.channelFilter);
+    const limitMonths = Math.max(1, Math.min(12, Number(state.deferred.monthsCount) || 3));
+    const schedule = compute12MonthSchedule(startYM, state.deferred.channelFilter).slice(0, limitMonths);
     const container = $('schedule12List');
 
     container.innerHTML = schedule
@@ -5036,14 +5093,11 @@
 
   function renderSettingsChannels() {
     const container = $('settingsChannelList');
-    const kindLabels = {
-      cash: 'Tiền mặt / CK',
-      spaylater: 'SPayLater',
-      credit_card: 'Thẻ tín dụng'
-    };
+    const cashCount = state.data.channels.filter((c) => c.kind === 'cash').length;
 
     container.innerHTML = state.data.channels
       .map((ch) => {
+        const isCash = ch.kind === 'cash';
         const pm = getPrimaryMethodForChannel(ch.id);
         const defaultInst = pm ? Math.max(1, Number(pm.installments) || 1) : 1;
         const rateSummary =
@@ -5051,23 +5105,23 @@
             ? '0% lãi'
             : pm && pm.rateMode === 'custom'
               ? 'Lãi ' + formatRatePct(pm.customRate) + '%'
-              : '1T ' + formatRatePct(ch.defaultRate1m) + '% / Nhiều kỳ ' + formatRatePct(ch.defaultRateMulti) + '%';
+              : '1T ' + formatRatePct(ch.defaultRate1m) + '% · Nhiều kỳ ' + formatRatePct(ch.defaultRateMulti) + '%';
 
-        const sub =
-          ch.kind === 'cash'
-            ? kindLabels.cash
-            : kindLabels[ch.kind] +
-              ' · Hạn mức ' +
-              formatVnd(ch.creditLimit) +
-              ' · Chốt ' +
-              ch.cutoffDay +
-              ' (+' +
-              ch.dueMonthOffset +
-              'T) · Mặc định ' +
-              defaultInst +
-              'T (' +
-              rateSummary +
-              ')';
+        const sub = isCash
+          ? 'Trả trước (dùng ngay)'
+          : 'Trả sau · Hạn mức ' +
+            formatVnd(ch.creditLimit) +
+            ' · Chốt ' +
+            ch.cutoffDay +
+            ' (+' +
+            ch.dueMonthOffset +
+            'T) · ' +
+            defaultInst +
+            'T (' +
+            rateSummary +
+            ')';
+
+        const canDelete = !isCash || cashCount > 1;
 
         return (
           '<div class="manage-row">' +
@@ -5083,7 +5137,7 @@
           '<button type="button" class="tx-act-btn" data-edit-ch="' +
           escapeHtml(ch.id) +
           '">Sửa</button>' +
-          (ch.kind !== 'cash'
+          (canDelete
             ? '<button type="button" class="tx-act-btn danger" data-del-ch="' +
               escapeHtml(ch.id) +
               '">Xóa</button>'
@@ -5219,17 +5273,14 @@
       '</div>' +
       '<div class="grid-2">' +
       '<div class="field">' +
-      '<label class="field-label-sm" for="mChKind">Loại</label>' +
+      '<label class="field-label-sm label-with-tip" for="mChKind"><span>Loại</span><button type="button" class="info-tip-btn" data-info-tip="pay_kind" aria-label="Giải thích loại thanh toán">!</button></label>' +
       '<select id="mChKind" class="input">' +
       '<option value="cash"' +
       (ch.kind === 'cash' ? ' selected' : '') +
-      '>Tiền mặt / CK</option>' +
-      '<option value="spaylater"' +
-      (ch.kind === 'spaylater' ? ' selected' : '') +
-      '>SPayLater</option>' +
+      '>Trả trước (dùng ngay)</option>' +
       '<option value="credit_card"' +
-      (ch.kind === 'credit_card' ? ' selected' : '') +
-      '>Thẻ tín dụng</option>' +
+      (ch.kind !== 'cash' ? ' selected' : '') +
+      '>Dùng trước, trả sau</option>' +
       '</select>' +
       '</div>' +
       '<div class="field">' +
@@ -5264,13 +5315,13 @@
       '</div>' +
       '<div class="grid-2">' +
       '<div class="field">' +
-      '<label class="field-label-sm" for="mChCutoff">Ngày chốt sao kê (1-31)</label>' +
+      '<label class="field-label-sm label-with-tip" for="mChCutoff"><span>Ngày chốt</span><button type="button" class="info-tip-btn" data-info-tip="cutoff_day" aria-label="Giải thích ngày chốt">!</button></label>' +
       '<input type="number" id="mChCutoff" class="input" inputmode="numeric" min="1" max="31" value="' +
       (ch.cutoffDay || 20) +
       '">' +
       '</div>' +
       '<div class="field">' +
-      '<label class="field-label-sm" for="mChOffset">Cộng tháng đến hạn</label>' +
+      '<label class="field-label-sm label-with-tip" for="mChOffset"><span>Cộng tháng</span><button type="button" class="info-tip-btn" data-info-tip="due_offset" aria-label="Giải thích cộng tháng">!</button></label>' +
       '<input type="number" id="mChOffset" class="input" inputmode="numeric" min="0" max="3" value="' +
       (ch.dueMonthOffset || 1) +
       '">' +
@@ -5278,13 +5329,13 @@
       '</div>' +
       '<div class="grid-2">' +
       '<div class="field">' +
-      '<label class="field-label-sm" for="mChDefInst">Số kỳ mặc định khi chọn</label>' +
+      '<label class="field-label-sm" for="mChDefInst">Số kỳ mặc định</label>' +
       '<input type="number" id="mChDefInst" class="input" inputmode="numeric" min="1" max="60" value="' +
       defaultInst +
       '">' +
       '</div>' +
       '<div class="field">' +
-      '<label class="field-label-sm" for="mChRateMode">Chế độ lãi mặc định</label>' +
+      '<label class="field-label-sm" for="mChRateMode">Chế độ lãi</label>' +
       '<select id="mChRateMode" class="input">' +
       '<option value="default"' +
       (defaultRateMode === 'default' ? ' selected' : '') +
@@ -5294,21 +5345,21 @@
       '>Luôn 0% lãi</option>' +
       '<option value="custom"' +
       (defaultRateMode === 'custom' ? ' selected' : '') +
-      '>Cố định 1 mức %</option>' +
+      '>Cố định %</option>' +
       '</select>' +
       '</div>' +
       '</div>' +
       '<div class="field' +
       (defaultRateMode !== 'custom' ? ' hidden' : '') +
       '" id="mChCustomRateWrap">' +
-      '<label class="field-label-sm" for="mChCustomRate">Lãi suất cố định (%/tháng)</label>' +
+      '<label class="field-label-sm label-with-tip" for="mChCustomRate"><span>Lãi cố định (%/tháng)</span><button type="button" class="info-tip-btn" data-info-tip="monthly_rate" aria-label="Giải thích lãi suất">!</button></label>' +
       '<input type="text" id="mChCustomRate" class="input" inputmode="decimal" value="' +
       escapeHtml(formatRatePct(defaultCustomRate)) +
       '">' +
       '</div>' +
       '<div class="grid-2">' +
       '<div class="field">' +
-      '<label class="field-label-sm" for="mChRate1">Lãi 1 kỳ (%)</label>' +
+      '<label class="field-label-sm label-with-tip" for="mChRate1"><span>Lãi 1 kỳ (%)</span><button type="button" class="info-tip-btn" data-info-tip="monthly_rate" aria-label="Giải thích lãi suất">!</button></label>' +
       '<input type="text" id="mChRate1" class="input" inputmode="decimal" value="' +
       escapeHtml(formatRatePct(ch.defaultRate1m || 0)) +
       '">' +
@@ -6304,6 +6355,36 @@
       state.deferred.channelFilter = e.target.value;
       renderSchedule12Months();
     });
+
+    if ($('deferredRangeSwitch')) {
+      $('deferredRangeSwitch').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-sched-months]');
+        if (!btn) return;
+        state.deferred.monthsCount = Number(btn.dataset.schedMonths) || 3;
+        document.querySelectorAll('#deferredRangeSwitch [data-sched-months]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderSchedule12Months();
+      });
+    }
+
+    // ---- Global Financial Term "!" Info Tip Delegation ----
+    document.addEventListener('click', (e) => {
+      const tipBtn = e.target.closest('[data-info-tip]');
+      if (tipBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        openInfoTip(tipBtn.dataset.infoTip);
+      }
+    });
+    if ($('btnCloseInfoTip')) {
+      $('btnCloseInfoTip').addEventListener('click', closeInfoTip);
+    }
+    if ($('infoTipBackdrop')) {
+      $('infoTipBackdrop').addEventListener('click', (e) => {
+        if (e.target === $('infoTipBackdrop')) closeInfoTip();
+      });
+    }
 
     $('deferredChannelCards').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-pay-bill-channel]');
