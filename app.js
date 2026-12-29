@@ -577,9 +577,36 @@
     return getDeferredChannels().reduce((sum, ch) => sum + computeChannelUnpaidDebt(ch.id), 0);
   }
 
+  // The part of a pay-later purchase billed in month ym, or null if none.
+  // The last term absorbs rounding so all terms add up to the exact total.
+  function getBillForMonth(tx, ym) {
+    if (tx.type !== 'expense' || !tx.firstBillMonth || !tx.lastBillMonth) return null;
+    if (ym < tx.firstBillMonth || ym > tx.lastBillMonth) return null;
+    const amt = Math.round(Number(tx.amount) || 0);
+    const inst = Math.max(1, Number(tx.installments) || 1);
+    const rate = Math.max(0, Number(tx.monthlyRate) || 0);
+    const termIndex = monthsBetweenYM(tx.firstBillMonth, ym) + 1;
+    const baseMp = Number(tx.monthlyPayment) || Math.round(amt / inst + amt * rate);
+    const totalExpected = amt + (rate === 0 ? 0 : Math.round(amt * rate * inst));
+    const amount =
+      inst > 1 && termIndex === inst ? Math.max(0, totalExpected - baseMp * (inst - 1)) : baseMp;
+    return { termIndex, inst, amount };
+  }
+
+  // Month totals: cash spending counts on its date, pay-later spending counts in each month
+  // it is billed (not in the purchase month), so nothing is counted twice
   function computeMonthSummary(ymStr) {
     let income = 0;
     let expense = 0;
+    let billExpense = 0;
+    const spendItems = [];
+    const billItems = [];
+    const addExpense = (tx, amt) => {
+      expense += amt;
+      if (tx.owner) expenseByMember[tx.owner] = (expenseByMember[tx.owner] || 0) + amt;
+      const catKey = tx.categoryId || '__uncat__';
+      expenseByCategory[catKey] = (expenseByCategory[catKey] || 0) + amt;
+    };
     const expenseByMember = {};
     const incomeByMember = {};
     const expenseByCategory = {};
@@ -587,6 +614,14 @@
     const monthTxs = [];
 
     for (const tx of state.data.transactions) {
+      const bill = getBillForMonth(tx, ymStr);
+      if (bill) {
+        const item = { ...tx, amount: bill.amount, termIndex: bill.termIndex, inst: bill.inst, isBill: true };
+        billExpense += bill.amount;
+        billItems.push(item);
+        spendItems.push(item);
+        addExpense(tx, bill.amount);
+      }
       if (!tx.date || !tx.date.startsWith(ymStr)) continue;
       monthTxs.push(tx);
       const amt = Math.round(Number(tx.amount) || 0);
@@ -598,12 +633,9 @@
 
         const catKey = tx.categoryId || '__uncat__';
         incomeByCategory[catKey] = (incomeByCategory[catKey] || 0) + amt;
-      } else if (tx.type === 'expense') {
-        expense += amt;
-        if (tx.owner) expenseByMember[tx.owner] = (expenseByMember[tx.owner] || 0) + amt;
-
-        const catKey = tx.categoryId || '__uncat__';
-        expenseByCategory[catKey] = (expenseByCategory[catKey] || 0) + amt;
+      } else if (tx.type === 'expense' && !tx.firstBillMonth) {
+        spendItems.push(tx);
+        addExpense(tx, amt);
       }
     }
 
@@ -615,6 +647,9 @@
     return {
       income,
       expense,
+      billExpense,
+      billItems,
+      spendItems,
       net: income - expense,
       expenseByMember,
       incomeByMember,
@@ -652,22 +687,11 @@
         const grp = channelGroups[tx.channel];
         if (!grp) continue;
 
-        if (tx.type === 'expense' && tx.firstBillMonth && tx.lastBillMonth) {
-          if (tx.firstBillMonth <= ym && ym <= tx.lastBillMonth) {
-            const amt = Math.round(Number(tx.amount) || 0);
-            const inst = Math.max(1, Number(tx.installments) || 1);
-            const rate = Math.max(0, Number(tx.monthlyRate) || 0);
-            const termIndex = monthsBetweenYM(tx.firstBillMonth, ym) + 1;
-            const baseMp = Number(tx.monthlyPayment) || Math.round(amt / inst + amt * rate);
-            const totalExpected = amt + (rate === 0 ? 0 : Math.round(amt * rate * inst));
-            const mp =
-              inst > 1 && termIndex === inst
-                ? Math.max(0, totalExpected - baseMp * (inst - 1))
-                : baseMp;
-            grp.scheduled += mp;
-            if (isPaidBeforeEntry(tx, ym)) grp.settled += mp;
-            grp.items.push({ tx, termIndex, inst, monthlyPayment: mp });
-          }
+        const bill = getBillForMonth(tx, ym);
+        if (bill) {
+          grp.scheduled += bill.amount;
+          if (isPaidBeforeEntry(tx, ym)) grp.settled += bill.amount;
+          grp.items.push({ tx, termIndex: bill.termIndex, inst: bill.inst, monthlyPayment: bill.amount });
         } else if (tx.type === 'bill_pay' && tx.billMonthRef === ym) {
           grp.paid += Number(tx.amount) || 0;
         }
@@ -2819,6 +2843,10 @@
     const summary = computeMonthSummary(state.overview.month);
     $('ovMonthIncome').textContent = formatVnd(summary.income);
     $('ovMonthExpense').textContent = formatVnd(summary.expense);
+    if ($('ovMonthExpenseSub')) {
+      $('ovMonthExpenseSub').textContent =
+        summary.billExpense > 0 ? 'Gồm trả sau ' + formatVnd(summary.billExpense) : '';
+    }
     $('ovMonthNet').textContent = (summary.net >= 0 ? '+' : '') + formatVnd(summary.net);
 
     renderSmartAlerts(state.overview.month, balances, summary);
@@ -2835,7 +2863,8 @@
     renderWeekdayPatternDashboard(state.overview.month, summary.transactions);
     renderTopExpensesAndBurnRateDashboard(state.overview.month, summary);
     renderFutureForecastDashboard(balances);
-    renderOverviewTxList(summary.transactions);
+    renderOverviewTxList(summary.transactions, summary.billItems);
+    renderYearOverview();
     applyDashboardLayout();
   }
 
@@ -4164,8 +4193,7 @@
     }
 
     const byChannel = {};
-    for (const tx of summary.transactions) {
-      if (tx.type !== 'expense') continue;
+    for (const tx of summary.spendItems) {
       const chId = tx.channel || 'ch_cash';
       byChannel[chId] = (byChannel[chId] || 0) + Math.round(Number(tx.amount) || 0);
     }
@@ -4344,7 +4372,10 @@
     const elapsedDays = isCurrentMonth ? Math.max(1, parseInt(todayStr.slice(8, 10), 10)) : daysInMonth;
 
     const avgPerDay = Math.round(summary.expense / elapsedDays);
-    const projectedMonth = isCurrentMonth ? Math.round(avgPerDay * daysInMonth) : summary.expense;
+    // Bills are fixed for the month, so only day-to-day spending is projected forward
+    const projectedMonth = isCurrentMonth
+      ? Math.round(((summary.expense - summary.billExpense) / elapsedDays) * daysInMonth) + summary.billExpense
+      : summary.expense;
     const savingsRate =
       summary.income > 0 ? Math.round(((summary.income - summary.expense) / summary.income) * 100) : null;
 
@@ -4363,8 +4394,8 @@
       (savingsRate === null ? '—' : savingsRate + '%') +
       '</strong></div>';
 
-    const topExpenses = summary.transactions
-      .filter((tx) => tx.type === 'expense')
+    const topExpenses = summary.spendItems
+      .slice()
       .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))
       .slice(0, 5);
 
@@ -4377,7 +4408,8 @@
       .map((tx, idx) => {
         const cat = tx.categoryId ? getCategoryById(tx.categoryId) : null;
         const title = tx.note || (cat ? cat.name : 'Chi tiêu');
-        const sub = formatDateVN(tx.date) + ' · ' + getMemberName(tx.owner) + (cat && tx.note ? ' · ' + cat.name : '');
+        const when = tx.isBill ? 'Kỳ ' + tx.termIndex + '/' + tx.inst : formatDateVN(tx.date);
+        const sub = when + ' · ' + getMemberName(tx.owner) + (cat && tx.note ? ' · ' + cat.name : '');
         return (
           '<div class="top-exp-row">' +
           '<div class="top-exp-left">' +
@@ -4463,10 +4495,176 @@
       .join('');
   }
 
-  function renderOverviewTxList(transactions) {
+  // Entries that are likely typed wrong and would make the totals look off
+  function findSuspectTxs() {
+    const suspects = [];
+    const seen = {};
+    const paid = {};
+    for (const tx of state.data.transactions) {
+      const ch = tx.channel ? getChannelById(tx.channel) : null;
+      if (tx.type === 'expense' && ch && ch.kind !== 'cash' && !tx.firstBillMonth) {
+        suspects.push({ tx, why: 'Kênh trả sau nhưng không có kỳ sao kê, đang bị tính như tiền mặt' });
+      }
+      if (tx.type === 'bill_pay' && tx.billMonthRef) {
+        const key = tx.channel + '|' + tx.billMonthRef;
+        paid[key] = paid[key] || { tx, total: 0 };
+        paid[key].total += Math.round(Number(tx.amount) || 0);
+      }
+      const sameKey = JSON.stringify([
+        tx.type, tx.date, Number(tx.amount) || 0, tx.owner, tx.toOwner || '', tx.channel, tx.categoryId || '',
+        tx.note || '', tx.firstBillMonth || '', tx.billMonthRef || ''
+      ]);
+      if (seen[sameKey]) suspects.push({ tx, why: 'Giống hệt một khoản khác, có thể bị nhập 2 lần' });
+      seen[sameKey] = true;
+    }
+    for (const { tx, total } of Object.values(paid)) {
+      const due = state.data.transactions.reduce((sum, t) => {
+        const bill = t.channel === tx.channel ? getBillForMonth(t, tx.billMonthRef) : null;
+        return sum + (bill ? bill.amount : 0);
+      }, 0);
+      if (total > due) {
+        suspects.push({
+          tx,
+          why:
+            'Đã trả ' + formatVnd(total) + ' cho ' + formatMonthVN(tx.billMonthRef) +
+            ' nhưng kỳ này chỉ phải đóng ' + formatVnd(due)
+        });
+      }
+    }
+    return suspects;
+  }
+
+  function renderYearOverview() {
+    const wrap = $('ovYearWrap');
+    if (!wrap) return;
+    const monthYear = state.overview.month.slice(0, 4);
+    if (state.overview.yearFor !== monthYear) {
+      state.overview.yearFor = monthYear;
+      state.overview.year = Number(monthYear);
+    }
+    const year = String(state.overview.year);
+    $('ovYearTitle').textContent = 'Tổng cả năm ' + year;
+
+    const signed = (n) => (n > 0 ? '+' : '') + formatVnd(n);
+    const nameOf = (tx, fallback) => {
+      const cat = tx.categoryId ? getCategoryById(tx.categoryId) : null;
+      return tx.note || (cat ? cat.name : fallback);
+    };
+    const itemHtml = (name, sub, amountText, counted) =>
+      '<div class="year-item' + (counted ? '' : ' not-counted') + '"><span>' + escapeHtml(name) +
+      '<small>' + escapeHtml(sub) + '</small></span><strong>' + escapeHtml(amountText) + '</strong></div>';
+    const numbersHtml = (s) =>
+      '<div class="impact-row-sub"><span>Thu ' + escapeHtml(formatVnd(s.income)) +
+      '</span><span>Chi tiền mặt ' + escapeHtml(formatVnd(s.expense - s.billExpense)) +
+      '</span><span>Trả sau ' + escapeHtml(formatVnd(s.billExpense)) + '</span></div>' +
+      '<div class="impact-row-sub"><span>Thu trừ chi</span><strong>' +
+      escapeHtml(signed(s.income - s.expense)) + '</strong></div>';
+
+    const total = { income: 0, expense: 0, billExpense: 0 };
+    let rows = '';
+    for (let i = 1; i <= 12; i++) {
+      const ym = year + '-' + pad2(i);
+      const s = computeMonthSummary(ym);
+      if (!s.transactions.length && !s.billItems.length) continue;
+      total.income += s.income;
+      total.expense += s.expense;
+      total.billExpense += s.billExpense;
+
+      const bills = s.billItems.map((b) => {
+        const ch = getChannelById(b.channel);
+        return itemHtml(
+          nameOf(b, 'Khoản trả sau'),
+          'Kỳ ' + b.termIndex + '/' + b.inst + ' · ' + (ch ? ch.name : 'Trả sau') + ' · mua ' + formatDateVN(b.date),
+          '-' + formatVnd(b.amount),
+          true
+        );
+      });
+      const others = s.transactions.map((tx) => {
+        const day = formatDateVN(tx.date);
+        const amt = formatVnd(tx.amount);
+        if (tx.type === 'income') return itemHtml(nameOf(tx, 'Thu nhập'), day, '+' + amt, true);
+        if (tx.type === 'transfer') return itemHtml(nameOf(tx, 'Chuyển nhau'), day + ' · không tính vào chi', amt, false);
+        if (tx.type === 'bill_pay') {
+          return itemHtml(
+            'Trả nợ ' + (tx.billMonthRef ? formatMonthVN(tx.billMonthRef) : ''),
+            day + ' · không tính vào chi, vì kỳ nợ đã tính rồi',
+            amt,
+            false
+          );
+        }
+        if (tx.firstBillMonth) {
+          return itemHtml(
+            nameOf(tx, 'Mua trả sau'),
+            day + ' · mua trả sau, tính vào chi từ ' + formatMonthVN(tx.firstBillMonth),
+            amt,
+            false
+          );
+        }
+        return itemHtml(nameOf(tx, 'Chi tiêu'), day, '-' + amt, true);
+      });
+      rows +=
+        '<details class="impact-row year-month"><summary><div class="impact-row-top"><span>' +
+        escapeHtml(formatMonthVN(ym)) + ' ▾</span><strong>Chi ' + escapeHtml(formatVnd(s.expense)) +
+        '</strong></div>' + numbersHtml(s) + '</summary>' + bills.join('') + others.join('') + '</details>';
+    }
+
+    const suspects = findSuspectTxs();
+    const suspectHtml = suspects.length
+      ? '<details class="impact-row is-short year-month"><summary><div class="impact-row-top"><span>Nên xem lại ' +
+        suspects.length + ' khoản ▾</span></div></summary>' +
+        suspects
+          .map(({ tx, why }) =>
+            itemHtml(nameOf(tx, tx.type === 'bill_pay' ? 'Trả nợ' : 'Giao dịch'), formatDateVN(tx.date) + ' · ' + why, formatVnd(tx.amount), true)
+          )
+          .join('') +
+        '</details>'
+      : '';
+
+    wrap.innerHTML =
+      suspectHtml +
+      (rows
+        ? '<div class="impact-row year-total"><div class="impact-row-top"><span>Cả năm</span><strong>Chi ' +
+          escapeHtml(formatVnd(total.expense)) + '</strong></div>' + numbersHtml(total) + '</div>' + rows +
+          '<div class="helper-text">Bấm vào từng tháng để xem các khoản đã cộng.</div>'
+        : '<div class="empty-hint">Năm này chưa có giao dịch nào.</div>');
+  }
+
+  function renderBillRows(billItems) {
+    if (!billItems.length) return '';
+    return (
+      '<div class="tx-group-title">Kỳ trả sau phải đóng tháng này</div>' +
+      billItems
+        .map((b) => {
+          const cat = b.categoryId ? getCategoryById(b.categoryId) : null;
+          const ch = getChannelById(b.channel);
+          return (
+            '<div class="tx-item">' +
+            '<div class="tx-row-top"><div class="tx-main-info"><div class="tx-title">' +
+            escapeHtml(b.note || (cat ? cat.name : 'Khoản trả sau')) +
+            '</div><div class="tx-badges"><span class="badge badge-expense">Kỳ ' +
+            b.termIndex +
+            '/' +
+            b.inst +
+            '</span><span class="badge">' +
+            escapeHtml(ch ? ch.name : 'Trả sau') +
+            '</span></div></div><div class="tx-amount expense">' +
+            escapeHtml('-' + formatVnd(b.amount)) +
+            '</div></div><div class="tx-footer"><span>Mua ngày ' +
+            escapeHtml(formatDateVN(b.date)) +
+            '</span></div></div>'
+          );
+        })
+        .join('') +
+      '<div class="tx-group-title">Giao dịch theo ngày</div>'
+    );
+  }
+
+  function renderOverviewTxList(transactions, billItems) {
     const filter = state.overview.filterType;
     const filtered = filter === 'all' ? transactions : transactions.filter((t) => t.type === filter);
-    $('ovTxCount').textContent = filtered.length + ' mục';
+    const bills = filter === 'all' || filter === 'expense' ? billItems || [] : [];
+    const billsHtml = renderBillRows(bills);
+    $('ovTxCount').textContent = filtered.length + bills.length + ' mục';
 
     document.querySelectorAll('#ovTypeFilter .filter-pill').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.filter === filter);
@@ -4474,11 +4672,15 @@
 
     const container = $('ovTxList');
     if (!filtered.length) {
-      container.innerHTML = '<div class="empty-hint">Không có giao dịch nào phù hợp bộ lọc.</div>';
+      container.innerHTML =
+        billsHtml +
+        '<div class="empty-hint">' +
+        (bills.length ? 'Không có giao dịch nào ghi trong tháng này.' : 'Không có giao dịch nào phù hợp bộ lọc.') +
+        '</div>';
       return;
     }
 
-    container.innerHTML = filtered
+    container.innerHTML = billsHtml + filtered
       .map((tx) => {
         const cat = tx.categoryId ? getCategoryById(tx.categoryId) : null;
         const ch = tx.channel ? getChannelById(tx.channel) : null;
@@ -4532,7 +4734,7 @@
           extraBadges.push(
             '<span class="badge">' +
               escapeHtml(instText + 'Sao kê ' + tx.firstBillMonth) +
-              '</span>'
+              '</span><span class="badge">Tính chi theo kỳ sao kê</span>'
           );
         }
 
@@ -6840,6 +7042,14 @@
       renderOverview();
     });
 
+    $('btnPrevYear').addEventListener('click', () => {
+      state.overview.year -= 1;
+      renderYearOverview();
+    });
+    $('btnNextYear').addEventListener('click', () => {
+      state.overview.year += 1;
+      renderYearOverview();
+    });
     $('btnNextMonth').addEventListener('click', () => {
       state.overview.month = addMonthsYM(state.overview.month, 1);
       renderOverview();

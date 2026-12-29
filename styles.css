@@ -4309,6 +4309,60 @@ input[type="month"].input::-webkit-date-and-time-value {
   margin-top: 6px;
 }
 
+.year-nav {
+  display: flex;
+  gap: 6px;
+}
+
+.year-month summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.year-month summary::-webkit-details-marker {
+  display: none;
+}
+
+.year-month .impact-row-sub {
+  margin-top: 3px;
+}
+
+.year-total {
+  background: var(--surface-soft, var(--surface));
+  font-weight: 700;
+}
+
+.year-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px dashed var(--border);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.year-item small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.year-item strong {
+  flex-shrink: 0;
+}
+
+.year-item.not-counted strong {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.tx-group-title {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
 .channel-overdue-note {
   padding: 8px 10px;
   border-radius: var(--radius-sm);

@@ -570,7 +570,9 @@ export async function dispatchAction(action, payload) {
   const s = await loadSdk();
   if (!db || !activeBookId) throw new Error('Chưa kết nối sổ Firebase.');
   const p = payload || {};
-  const nowStr = new Date().toISOString().slice(0, 19);
+  // Local time, not UTC: early on the 1st, UTC is still in the previous month
+  const now = new Date();
+  const nowStr = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 
   if (action === 'bootstrap') {
     const [bookSnap, transactions, categories, channels, paymentMethods, members] = await Promise.all([

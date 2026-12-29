@@ -20,6 +20,8 @@ Ung dung web dang PWA (HTML + CSS + Vanilla JS thuan) ket noi Google Sheets lam 
 
 ## 4. Nghiep vu & 4 tab
 - 4 loai `type`: `income`, `expense`, `transfer` (chuyen giua Chong <-> Vo khong tinh Thu/Chi), `bill_pay` (tra no the/SPay khong tinh trung Chi).
+- Tong chi thang = chi tien mat theo ngay + ky sao ke tra sau den han trong thang (khong tinh o thang mua). Bieu do theo ngay/thu van theo ngay mua.
+- Ky sao ke truoc thang nhap giao dich (`createdAt`) coi nhu da tra, khong tru tien mat.
 - SPay/The: `day <= cutoffDay` -> `thang mua + dueMonthOffset`; `day > cutoffDay` -> `+1`. `monthlyPayment = Math.round(amount / installments + amount * monthlyRate)`.
 - Du no cu: cho phep lui ngay ve dau thang truoc ky den han va khoa lai `0%`.
 - 4 tab: `Nhap` (o tien lon + 3 nut Thu/Chi/Chuyen nhau), `Tong quan`, `Tra sau` (lich 12 thang + may tinh lai gop), `Setting`.

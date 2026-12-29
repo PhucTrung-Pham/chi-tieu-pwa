@@ -410,11 +410,24 @@
             <div class="card kpi-card kpi-expense">
               <span class="kpi-label">Tổng chi</span>
               <strong class="kpi-val" id="ovMonthExpense">0 ₫</strong>
+              <span class="kpi-label" id="ovMonthExpenseSub"></span>
             </div>
             <div class="card kpi-card kpi-net">
               <span class="kpi-label">Chênh lệch</span>
               <strong class="kpi-val" id="ovMonthNet">0 ₫</strong>
             </div>
+          </div>
+
+          <!-- Whole-year totals, each month opens to every item behind its numbers -->
+          <div class="card stack-sm" id="ovYearCard">
+            <div class="section-header">
+              <h2 class="section-title" id="ovYearTitle">Tổng cả năm</h2>
+              <div class="year-nav">
+                <button type="button" class="tx-act-btn" id="btnPrevYear">‹ Năm trước</button>
+                <button type="button" class="tx-act-btn" id="btnNextYear">Năm sau ›</button>
+              </div>
+            </div>
+            <div id="ovYearWrap" class="stack-sm"></div>
           </div>
 
           <!-- Dynamic User-Picked Dashboards Container (Empty by default!) -->
@@ -431,6 +444,7 @@
               </div>
               <div class="section-header">
                 <h2 class="section-title">Ngày nổi bật</h2>
+                <span class="section-sub">Theo ngày mua</span>
               </div>
               <div class="day-highlights-grid" id="ovDayHighlights"></div>
               <div id="ovSelectedDayBoxHL" class="selected-day-box hidden"></div>
@@ -549,7 +563,7 @@
                 </div>
               </div>
               <div class="section-header">
-                <h2 class="section-title">Chi theo Thứ</h2>
+                <h2 class="section-title">Chi theo Thứ (ngày mua)</h2>
                 <span class="section-sub" id="ovWeekdayPeakLabel"></span>
               </div>
               <div id="ovWeekdayWrap" class="chart-wrap"></div>
