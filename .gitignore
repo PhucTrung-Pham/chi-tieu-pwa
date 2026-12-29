@@ -1,0 +1,19 @@
+﻿# Bien moi truong & khoa bi mat
+.env
+.env.*
+*.secret.*
+secrets.*
+
+# Du lieu sao luu chi tieu ca nhan
+backup*.json
+*chi-tieu*.json
+*.xlsx
+*.csv
+
+# Rac he dieu hanh & IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+node_modules/
+*.log
