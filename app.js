@@ -108,7 +108,8 @@
   const TAB_TITLES = {
     entry: 'Nhập giao dịch',
     overview: 'Tổng quan',
-    deferred: 'Trả sau & Lãi góp',
+    deferred: 'Trả sau & Dự báo',
+    goals: 'Hũ & Nợ',
     settings: 'Cài đặt'
   };
 
@@ -156,6 +157,9 @@
       { id: 'pm_card_1m', label: 'Thẻ 1T', channelId: 'ch_card', installments: 1, rateMode: 'default', customRate: 0 }
     ],
     members: [],
+    jars: [],
+    loans: [],
+    fixedCosts: [],
     config: {
       initBalanceHusband: 0,
       initBalanceWife: 0,
@@ -195,6 +199,9 @@
     // Overview tab UI state
     overview: {
       month: getCurrentMonthStr(),
+      txMode: 'day', // 'day' (default, clean fresh view each day) | 'month'
+      txDate: getTodayStr(),
+      lastToday: getTodayStr(),
       filterType: 'all',
       breakdownType: 'expense',
       dailyView: 'bar',
@@ -207,7 +214,13 @@
     deferred: {
       channelFilter: 'all',
       monthsCount: 3,
+      forecastMonths: 6,
       expandedMonths: {}
+    },
+    // Goals tab UI state (Hũ tiết kiệm & Mượn nợ có kỳ hạn)
+    goals: {
+      view: 'jars', // 'jars' | 'loans'
+      loanDir: 'all' // 'all' | 'borrow' | 'lend'
     },
     // Settings tab UI state
     settings: {
@@ -249,6 +262,13 @@
 
   function getCurrentMonthStr() {
     return getTodayStr().slice(0, 7);
+  }
+
+  function addDaysYMD(ymdStr, offset) {
+    if (!ymdStr || !/^\d{4}-\d{2}-\d{2}$/.test(ymdStr)) return getTodayStr();
+    const p = ymdStr.split('-');
+    const d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10) + Number(offset || 0));
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
   function addMonthsYM(ymStr, offset) {
@@ -600,20 +620,163 @@
     return { termIndex, inst, amount };
   }
 
-  // Month totals: cash spending counts on its date, pay-later spending counts in each month
-  // it is billed (not in the purchase month), so nothing is counted twice
+  // ==================== JARS, LOANS & FIXED COSTS HELPERS ====================
+  function getJars() {
+    return Array.isArray(state.data.jars) ? state.data.jars : [];
+  }
+
+  function getLoans() {
+    return Array.isArray(state.data.loans) ? state.data.loans : [];
+  }
+
+  function getFixedCosts() {
+    return Array.isArray(state.data.fixedCosts) ? state.data.fixedCosts : [];
+  }
+
+  function getActiveFixedCostsTotal() {
+    return getFixedCosts()
+      .filter((f) => f && f.active !== false)
+      .reduce((sum, f) => sum + Math.max(0, Math.round(Number(f.amount) || 0)), 0);
+  }
+
+  function getEffectiveFixedMonthlyExpense(plan) {
+    const fcList = getFixedCosts();
+    if (fcList.length > 0) return getActiveFixedCostsTotal();
+    return plan ? plan.fixedMonthlyExpense : getBudgetPlan().fixedMonthlyExpense;
+  }
+
+  function computeLoanSchedule(loan) {
+    const principal = Math.max(0, Math.round(Number(loan.principal) || 0));
+    const termMonths = Math.max(1, Math.min(120, Math.round(Number(loan.termMonths) || 1)));
+    const rate = Math.max(0, Number(loan.monthlyRate) || 0);
+    const paidCount = Math.max(0, Math.min(termMonths, Math.round(Number(loan.paidCount) || 0)));
+    const startMonth = /^\d{4}-\d{2}$/.test(String(loan.startMonth || '')) ? loan.startMonth : getCurrentMonthStr();
+
+    const totalInterest = rate === 0 ? 0 : Math.round(principal * rate * termMonths);
+    const totalPayable = principal + totalInterest;
+    const baseMp = termMonths === 1 ? totalPayable : Math.round(principal / termMonths + principal * rate);
+
+    const terms = [];
+    let paidAmount = 0;
+    for (let k = 1; k <= termMonths; k++) {
+      const amount =
+        termMonths > 1 && k === termMonths ? Math.max(0, totalPayable - baseMp * (termMonths - 1)) : baseMp;
+      const ym = addMonthsYM(startMonth, k - 1);
+      const isPaid = k <= paidCount;
+      if (isPaid) paidAmount += amount;
+      terms.push({
+        termIndex: k,
+        ym,
+        amount,
+        isPaid,
+        isNext: k === paidCount + 1
+      });
+    }
+
+    return {
+      principal,
+      termMonths,
+      rate,
+      paidCount,
+      totalInterest,
+      totalPayable,
+      paidAmount,
+      remainingAmount: Math.max(0, totalPayable - paidAmount),
+      baseMp,
+      nextTerm: terms.find((t) => !t.isPaid) || null,
+      terms
+    };
+  }
+
+  function computeLoanDuesForMonth(ymStr) {
+    let borrowDue = 0;
+    let lendDue = 0;
+    for (const loan of getLoans()) {
+      const sched = computeLoanSchedule(loan);
+      for (const term of sched.terms) {
+        if (term.ym === ymStr && !term.isPaid) {
+          if (loan.direction === 'lend') lendDue += term.amount;
+          else borrowDue += term.amount;
+        }
+      }
+    }
+    return { borrowDue, lendDue };
+  }
+
+  function buildFutureCashflowProjection(monthsCount, startBal, livingOverride) {
+    const plan = getBudgetPlan();
+    const curYM = getCurrentMonthStr();
+    const nextStartYM = addMonthsYM(curYM, 1);
+    const baseIncome = computeProjectedIncome(plan, curYM).income;
+    const living =
+      typeof livingOverride === 'number' && !Number.isNaN(livingOverride)
+        ? Math.max(0, Math.round(livingOverride))
+        : getEffectiveFixedMonthlyExpense(plan);
+    const sched = compute12MonthSchedule(nextStartYM, 'all').slice(0, monthsCount);
+
+    let runningBal = startBal;
+    let totalIncome = 0;
+    let totalSpend = 0;
+    let firstNegativeMonth = null;
+    let recoveryMonth = null;
+    const startsNegative = startBal < 0;
+    let maxBarVal = 0;
+    const rows = [];
+
+    for (let i = 0; i < monthsCount; i++) {
+      const ym = addMonthsYM(nextStartYM, i);
+      const deferredDue = sched[i] ? sched[i].remaining : 0;
+      const loanDues = computeLoanDuesForMonth(ym);
+      const income = baseIncome + loanDues.lendDue;
+      const totalMonthSpend = living + deferredDue + loanDues.borrowDue;
+      const net = income - totalMonthSpend;
+      runningBal += net;
+      if (runningBal < 0 && !firstNegativeMonth) firstNegativeMonth = ym;
+      if (startsNegative && runningBal >= 0 && !recoveryMonth) recoveryMonth = ym;
+
+      totalIncome += income;
+      totalSpend += totalMonthSpend;
+      maxBarVal = Math.max(maxBarVal, income, totalMonthSpend);
+
+      rows.push({
+        ym,
+        shortLabel: 'T' + parseInt(ym.slice(5, 7), 10) + '/' + ym.slice(2, 4),
+        baseIncome,
+        loanLend: loanDues.lendDue,
+        income,
+        living,
+        deferred: deferredDue,
+        loanBorrow: loanDues.borrowDue,
+        totalSpend: totalMonthSpend,
+        net,
+        projectedBalance: runningBal
+      });
+    }
+
+    return {
+      rows,
+      baseIncome,
+      living,
+      avgIncome: Math.round(totalIncome / Math.max(1, monthsCount)),
+      avgSpend: Math.round(totalSpend / Math.max(1, monthsCount)),
+      avgNet: Math.round((totalIncome - totalSpend) / Math.max(1, monthsCount)),
+      endBalance: runningBal,
+      totalIncome,
+      totalSpend,
+      firstNegativeMonth,
+      recoveryMonth,
+      startsNegative,
+      maxBarVal
+    };
+  }
+
+  // Month totals: strictly separates Actual Cash Spend (Thực chi) from Billed/Recurring/Loan Projected Spend (Dự chi)
   function computeMonthSummary(ymStr) {
     let income = 0;
-    let expense = 0;
+    let cashExpense = 0;
     let billExpense = 0;
     const spendItems = [];
     const billItems = [];
-    const addExpense = (tx, amt) => {
-      expense += amt;
-      if (tx.owner) expenseByMember[tx.owner] = (expenseByMember[tx.owner] || 0) + amt;
-      const catKey = tx.categoryId || '__uncat__';
-      expenseByCategory[catKey] = (expenseByCategory[catKey] || 0) + amt;
-    };
     const expenseByMember = {};
     const incomeByMember = {};
     const expenseByCategory = {};
@@ -626,14 +789,12 @@
         const item = { ...tx, amount: bill.amount, termIndex: bill.termIndex, inst: bill.inst, isBill: true };
         billExpense += bill.amount;
         billItems.push(item);
-        spendItems.push(item);
-        addExpense(tx, bill.amount);
       }
       if (!tx.date || !tx.date.startsWith(ymStr)) continue;
       monthTxs.push(tx);
       const amt = Math.round(Number(tx.amount) || 0);
 
-      // Strictly exclude transfer & bill_pay from income/expense totals
+      // Strictly exclude transfer, bill_pay & pay-later billed purchases from actual cash totals
       if (tx.type === 'income') {
         income += amt;
         if (tx.owner) incomeByMember[tx.owner] = (incomeByMember[tx.owner] || 0) + amt;
@@ -641,10 +802,18 @@
         const catKey = tx.categoryId || '__uncat__';
         incomeByCategory[catKey] = (incomeByCategory[catKey] || 0) + amt;
       } else if (tx.type === 'expense' && !tx.firstBillMonth) {
+        cashExpense += amt;
         spendItems.push(tx);
-        addExpense(tx, amt);
+        if (tx.owner) expenseByMember[tx.owner] = (expenseByMember[tx.owner] || 0) + amt;
+        const catKey = tx.categoryId || '__uncat__';
+        expenseByCategory[catKey] = (expenseByCategory[catKey] || 0) + amt;
       }
     }
+
+    const loanDues = computeLoanDuesForMonth(ymStr);
+    const curYM = getCurrentMonthStr();
+    const fixedCostTotal = ymStr >= curYM ? getActiveFixedCostsTotal() : 0;
+    const projectedExpense = billExpense + loanDues.borrowDue + fixedCostTotal;
 
     monthTxs.sort((a, b) => {
       if (a.date !== b.date) return a.date < b.date ? 1 : -1;
@@ -653,11 +822,17 @@
 
     return {
       income,
-      expense,
+      expense: cashExpense,
+      cashExpense,
       billExpense,
+      fixedCostTotal,
+      loanBorrowDue: loanDues.borrowDue,
+      loanLendDue: loanDues.lendDue,
+      projectedExpense,
       billItems,
       spendItems,
-      net: income - expense,
+      net: income - cashExpense,
+      projectedNet: income + loanDues.lendDue - cashExpense - projectedExpense,
       expenseByMember,
       incomeByMember,
       expenseByCategory,
@@ -1427,6 +1602,9 @@
           channels: parsed.channels.length ? parsed.channels : cloneDefaultData().channels,
           paymentMethods: parsed.paymentMethods.length ? parsed.paymentMethods : cloneDefaultData().paymentMethods,
           members: Array.isArray(parsed.members) ? parsed.members : [],
+          jars: Array.isArray(parsed.jars) ? parsed.jars : [],
+          loans: Array.isArray(parsed.loans) ? parsed.loans : [],
+          fixedCosts: Array.isArray(parsed.fixedCosts) ? parsed.fixedCosts : [],
           config: parsed.config || cloneDefaultData().config
         };
       }
@@ -1509,6 +1687,9 @@
           ? data.paymentMethods
           : cloneDefaultData().paymentMethods,
       members: Array.isArray(data.members) ? data.members : [],
+      jars: Array.isArray(data.jars) ? data.jars : getJars(),
+      loans: Array.isArray(data.loans) ? data.loans : getLoans(),
+      fixedCosts: Array.isArray(data.fixedCosts) ? data.fixedCosts : getFixedCosts(),
       config: data.config || cloneDefaultData().config
     };
 
@@ -1671,6 +1852,7 @@
   function refreshTxViews() {
     if (state.activeTab === 'overview') renderOverview();
     else if (state.activeTab === 'deferred') renderDeferred();
+    else if (state.activeTab === 'goals') renderGoals();
   }
 
   // ---- New transactions that could not be saved: kept on this device until retried or discarded ----
@@ -1880,6 +2062,7 @@
 
     if (tabName === 'overview') renderOverview();
     else if (tabName === 'deferred') renderDeferred();
+    else if (tabName === 'goals') renderGoals();
     else if (tabName === 'settings') renderSettings();
     else if (tabName === 'entry') renderEntryFormState();
   }
@@ -2849,10 +3032,16 @@
 
     const summary = computeMonthSummary(state.overview.month);
     $('ovMonthIncome').textContent = formatVnd(summary.income);
-    $('ovMonthExpense').textContent = formatVnd(summary.expense);
-    if ($('ovMonthExpenseSub')) {
-      $('ovMonthExpenseSub').textContent =
-        summary.billExpense > 0 ? 'Gồm trả sau ' + formatVnd(summary.billExpense) : '';
+    $('ovMonthExpense').textContent = formatVnd(summary.cashExpense);
+    if ($('ovMonthProjected')) {
+      $('ovMonthProjected').textContent = formatVnd(summary.projectedExpense);
+    }
+    if ($('ovMonthProjectedSub')) {
+      const parts = [];
+      if (summary.billExpense > 0) parts.push('Sao kê ' + formatVnd(summary.billExpense));
+      if (summary.fixedCostTotal > 0) parts.push('Cố định ' + formatVnd(summary.fixedCostTotal));
+      if (summary.loanBorrowDue > 0) parts.push('Nợ ' + formatVnd(summary.loanBorrowDue));
+      $('ovMonthProjectedSub').textContent = parts.join(' · ');
     }
     $('ovMonthNet').textContent = (summary.net >= 0 ? '+' : '') + formatVnd(summary.net);
 
@@ -3048,6 +3237,7 @@
     const baseTxs = state.data.transactions.filter((t) => !editId || t.id !== editId);
     const withNew = baseTxs.concat(candidateTx);
     const plan = getBudgetPlan();
+    const effectiveLiving = getEffectiveFixedMonthlyExpense(plan);
     const projected = computeProjectedIncome(plan, getCurrentMonthStr());
     const months = [];
     for (let ym = candidateTx.firstBillMonth; ym <= candidateTx.lastBillMonth; ym = addMonthsYM(ym, 12)) {
@@ -3055,11 +3245,12 @@
       const after = compute12MonthSchedule(ym, 'all', withNew);
       after.forEach((m, i) => {
         if (m.ym > candidateTx.lastBillMonth || isPaidBeforeEntry(candidateTx, m.ym)) return;
+        const loanDues = computeLoanDuesForMonth(m.ym);
         months.push({
           ym: m.ym,
           before: before[i].remaining,
           total: m.remaining,
-          left: projected.income - plan.fixedMonthlyExpense - m.remaining
+          left: projected.income + loanDues.lendDue - effectiveLiving - loanDues.borrowDue - m.remaining
         });
       });
     }
@@ -3068,7 +3259,7 @@
       paidBefore: candidateTx.installments - months.length,
       income: projected.income,
       incomeSource: projected.source,
-      living: plan.fixedMonthlyExpense
+      living: effectiveLiving
     };
   }
 
@@ -3156,65 +3347,36 @@
 
     const plan = getBudgetPlan();
     const curYM = getCurrentMonthStr();
+    const effectiveLiving = getEffectiveFixedMonthlyExpense(plan);
 
-    // Sync simulator input with saved fixedMonthlyExpense (without interrupting active typing)
+    // Sync simulator input with saved effective fixed expense (without interrupting active typing)
     if (livingInput && document.activeElement !== livingInput) {
-      livingInput.value = plan.fixedMonthlyExpense > 0 ? formatNumberDots(plan.fixedMonthlyExpense) : '';
+      livingInput.value = effectiveLiving > 0 ? formatNumberDots(effectiveLiving) : '';
     }
 
     // 1. Projected monthly income: strictly uses fixedMonthlyIncome (or recent avg if unset)
     const { income: projectedIncome, source: incomeSource } = computeProjectedIncome(plan, curYM);
 
-    // 2. Planned monthly living expense (NEVER multiplies a 1-time purchase across 6 months!)
-    const plannedLiving = livingInput ? parseVndInput(livingInput.value) : plan.fixedMonthlyExpense;
+    // 2. Planned monthly living expense (fixed costs list takes priority over legacy single value)
+    const plannedLiving = livingInput ? parseVndInput(livingInput.value) : effectiveLiving;
 
-    // 3. Project the NEXT 6 FUTURE MONTHS (curYM + 1 .. curYM + 6) starting from current cash balance
-    //    (Current month's transactions are ALREADY reflected in balances.total — zero double counting!)
+    // 3. Project the NEXT 6 FUTURE MONTHS using unified engine (fixed costs + billed deferred + term loans!)
     const nextStartYM = addMonthsYM(curYM, 1);
-    const schedNext6 = compute12MonthSchedule(nextStartYM, 'all').slice(0, 6);
-    const rows = [];
-    // Bills of this month and earlier that are still unpaid must come out of today's cash first
     const curMonthDue = compute12MonthSchedule(curYM, 'all')[0].remaining;
     const overdueDue = computeOverdueTotal(curYM, 'all');
     const dueNow = curMonthDue + overdueDue;
     const startBal = balances.total - dueNow;
-    let runningBal = startBal;
-    let total6Income = 0;
-    let total6Spend = 0;
-    let firstNegativeMonth = null;
-    let recoveryMonth = null;
-    const startsNegative = startBal < 0;
+    const proj = buildFutureCashflowProjection(6, startBal, plannedLiving);
+    const rows = proj.rows;
+    const runningBal = proj.endBalance;
+    const total6Spend = proj.totalSpend;
+    const firstNegativeMonth = proj.firstNegativeMonth;
+    const recoveryMonth = proj.recoveryMonth;
+    const startsNegative = proj.startsNegative;
     const startLabel = dueNow > 0 ? 'số dư sau khi trả nợ đến hạn' : 'số dư hiện tại';
-    let maxBarVal = 0;
-
-    for (let i = 0; i < 6; i++) {
-      const ym = addMonthsYM(nextStartYM, i);
-      const deferredDue = schedNext6[i] ? schedNext6[i].remaining : 0;
-      const living = plannedLiving;
-      const totalSpend = living + deferredDue;
-      const net = projectedIncome - totalSpend;
-      runningBal += net;
-      if (runningBal < 0 && !firstNegativeMonth) firstNegativeMonth = ym;
-      if (startsNegative && runningBal >= 0 && !recoveryMonth) recoveryMonth = ym;
-
-      total6Income += projectedIncome;
-      total6Spend += totalSpend;
-      maxBarVal = Math.max(maxBarVal, projectedIncome, totalSpend);
-
-      rows.push({
-        ym,
-        shortLabel: 'T' + parseInt(ym.slice(5, 7), 10) + '/' + ym.slice(2, 4),
-        income: projectedIncome,
-        living,
-        deferred: deferredDue,
-        totalSpend,
-        net,
-        projectedBalance: runningBal
-      });
-    }
-
-    const avgSpend = Math.round(total6Spend / 6);
-    const avgNet = Math.round((total6Income - total6Spend) / 6);
+    const maxBarVal = proj.maxBarVal;
+    const avgSpend = proj.avgSpend;
+    const avgNet = proj.avgNet;
 
     if (subEl) {
       subEl.textContent =
@@ -4562,10 +4724,10 @@
       '<small>' + escapeHtml(sub) + '</small></span><strong>' + escapeHtml(amountText) + '</strong></div>';
     const numbersHtml = (s) =>
       '<div class="impact-row-sub"><span>Thu ' + escapeHtml(formatVnd(s.income)) +
-      '</span><span>Chi tiền mặt ' + escapeHtml(formatVnd(s.expense - s.billExpense)) +
-      '</span><span>Trả sau ' + escapeHtml(formatVnd(s.billExpense)) + '</span></div>' +
-      '<div class="impact-row-sub"><span>Thu trừ chi</span><strong>' +
-      escapeHtml(signed(s.income - s.expense)) + '</strong></div>';
+      '</span><span>Thực chi ' + escapeHtml(formatVnd(s.cashExpense !== undefined ? s.cashExpense : s.expense)) +
+      '</span><span>Dự chi sao kê ' + escapeHtml(formatVnd(s.billExpense)) + '</span></div>' +
+      '<div class="impact-row-sub"><span>Thu trừ thực chi</span><strong>' +
+      escapeHtml(signed(s.income - (s.cashExpense !== undefined ? s.cashExpense : s.expense))) + '</strong></div>';
 
     const total = { income: 0, expense: 0, billExpense: 0 };
     let rows = '';
@@ -4639,7 +4801,7 @@
   function renderBillRows(billItems) {
     if (!billItems.length) return '';
     return (
-      '<div class="tx-group-title">Kỳ trả sau phải đóng tháng này</div>' +
+      '<div class="tx-group-title">Dự chi sao kê tháng này (chưa trừ Thực chi)</div>' +
       billItems
         .map((b) => {
           const cat = b.categoryId ? getCategoryById(b.categoryId) : null;
@@ -4648,14 +4810,14 @@
             '<div class="tx-item">' +
             '<div class="tx-row-top"><div class="tx-main-info"><div class="tx-title">' +
             escapeHtml(b.note || (cat ? cat.name : 'Khoản trả sau')) +
-            '</div><div class="tx-badges"><span class="badge badge-expense">Kỳ ' +
+            '</div><div class="tx-badges"><span class="badge badge-bill">Dự chi · Kỳ ' +
             b.termIndex +
             '/' +
             b.inst +
             '</span><span class="badge">' +
             escapeHtml(ch ? ch.name : 'Trả sau') +
-            '</span></div></div><div class="tx-amount expense">' +
-            escapeHtml('-' + formatVnd(b.amount)) +
+            '</span></div></div><div class="tx-amount" style="color:var(--bill)">' +
+            escapeHtml(formatVnd(b.amount)) +
             '</div></div><div class="tx-footer"><span>Mua ngày ' +
             escapeHtml(formatDateVN(b.date)) +
             '</span></div></div>'
@@ -4666,10 +4828,44 @@
     );
   }
 
+  function syncTodayRollover() {
+    const today = getTodayStr();
+    if (state.overview.lastToday !== today) {
+      state.overview.lastToday = today;
+      state.overview.txDate = today;
+      state.overview.month = today.slice(0, 7);
+      return true;
+    }
+    return false;
+  }
+
   function renderOverviewTxList(transactions, billItems) {
+    syncTodayRollover();
     const filter = state.overview.filterType;
-    const filtered = filter === 'all' ? transactions : transactions.filter((t) => t.type === filter);
-    const bills = filter === 'all' || filter === 'expense' ? billItems || [] : [];
+    const mode = state.overview.txMode === 'month' ? 'month' : 'day';
+    const today = getTodayStr();
+    if (!state.overview.txDate) state.overview.txDate = today;
+
+    // Sync Day/Month toggle UI
+    document.querySelectorAll('#ovTxModeSwitch [data-tx-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.txMode === mode);
+    });
+    const dayBar = $('ovTxDayBar');
+    if (dayBar) dayBar.classList.toggle('hidden', mode !== 'day');
+    if ($('ovTxDatePicker')) $('ovTxDatePicker').value = state.overview.txDate;
+    if ($('btnJumpTxToday')) $('btnJumpTxToday').classList.toggle('hidden', state.overview.txDate === today);
+
+    let sourceTxs = transactions;
+    let bills = [];
+    if (mode === 'day') {
+      sourceTxs = state.data.transactions
+        .filter((t) => t.date === state.overview.txDate)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    } else {
+      bills = filter === 'all' || filter === 'expense' ? billItems || [] : [];
+    }
+
+    const filtered = filter === 'all' ? sourceTxs : sourceTxs.filter((t) => t.type === filter);
     const billsHtml = renderBillRows(bills);
     $('ovTxCount').textContent = filtered.length + bills.length + ' mục';
 
@@ -4679,11 +4875,15 @@
 
     const container = $('ovTxList');
     if (!filtered.length) {
-      container.innerHTML =
-        billsHtml +
-        '<div class="empty-hint">' +
-        (bills.length ? 'Không có giao dịch nào ghi trong tháng này.' : 'Không có giao dịch nào phù hợp bộ lọc.') +
-        '</div>';
+      const emptyMsg =
+        mode === 'day'
+          ? state.overview.txDate === today
+            ? 'Hôm nay chưa có giao dịch nào.'
+            : 'Ngày ' + formatDateVN(state.overview.txDate) + ' không có giao dịch.'
+          : bills.length
+            ? 'Không có giao dịch nào ghi trong tháng này.'
+            : 'Không có giao dịch nào phù hợp bộ lọc.';
+      container.innerHTML = billsHtml + '<div class="empty-hint">' + escapeHtml(emptyMsg) + '</div>';
       return;
     }
 
@@ -4823,6 +5023,26 @@
     budget_warn: {
       title: 'Ngưỡng cảnh báo (%)',
       body: 'Khi tổng chi trong tháng vượt tỷ lệ % này so với thu nhập cố định, app sẽ hiện cảnh báo trên trang Tổng quan.'
+    },
+    projected_expense: {
+      title: 'Dự chi (chưa tính Thực chi)',
+      body: 'Gồm các khoản phải chuẩn bị tiền nhưng chưa chi tiền mặt ngay: sao kê trả sau đến hạn trong tháng + chi phí cố định hàng tháng + kỳ trả nợ có kỳ hạn. Tiền mặt/CK đã chi thực tế được tách riêng ở ô "Thực chi".'
+    },
+    fixed_costs_list: {
+      title: 'Chi phí cố định hàng tháng',
+      body: 'Các khoản lặp lại đều đặn mỗi tháng (tiền nhà, điện nước, internet, gói đăng ký...). Mọi tháng tương lai sẽ tự động cộng tổng các khoản đang bật vào Dự chi để tính chính xác thu nhập ròng tương lai.'
+    },
+    future_cashflow: {
+      title: 'Biểu đồ Dự thu & Dự chi tương lai',
+      body: '• Dự thu = Thu nhập cố định (Setting) + Kỳ thu nợ cho mượn.\n• Dự chi = Chi phí cố định + Sao kê trả sau đến hạn + Kỳ trả nợ mượn.\n• Đường nét đứt xanh dương thể hiện số dư tích lũy qua từng tháng.'
+    },
+    savings_jar: {
+      title: 'Hũ tiết kiệm',
+      body: 'Tạo các hũ mục tiêu riêng (du lịch, quỹ dự phòng, mua đồ...). Khi nạp/rút có thể chọn đồng thời ghi vào dòng tiền mặt hoặc chỉ theo dõi riêng trong hũ.'
+    },
+    term_loan: {
+      title: 'Mượn nợ có kỳ hạn',
+      body: '• Mượn nợ (Đi vay): tự động cộng kỳ trả hàng tháng vào Dự chi tương lai.\n• Cho mượn: tự động cộng kỳ thu hàng tháng vào Dự thu tương lai.\nLãi suất 0% sẽ tính đúng 0 ₫ tiền lãi.'
     }
   };
 
@@ -4874,8 +5094,922 @@
     }
 
     renderDeferredChannelCards(deferredChannels);
+    renderFixedCosts();
+    renderDeferredForecastCard();
     renderSchedule12Months();
     renderInstallmentCalculator();
+  }
+
+  // ==================== FIXED COSTS (TRẢ SAU TAB) ====================
+  function renderFixedCosts() {
+    const listEl = $('fixedCostsList');
+    const subEl = $('fixedCostsTotalSub');
+    if (!listEl) return;
+
+    const costs = getFixedCosts();
+    const activeTotal = getActiveFixedCostsTotal();
+    if (subEl) {
+      subEl.textContent = formatVnd(activeTotal) + ' / tháng';
+    }
+
+    if (!costs.length) {
+      listEl.innerHTML =
+        '<div class="empty-hint">Chưa có chi phí cố định (nhà trọ, điện nước, internet...). Bấm "+ Thêm" để tính tự động vào Dự chi tương lai.</div>';
+      return;
+    }
+
+    listEl.innerHTML = costs
+      .map((fc) => {
+        const isActive = fc.active !== false;
+        const ownerLabel = fc.owner && fc.owner !== 'shared' ? getMemberName(fc.owner) : 'Chung';
+        return (
+          '<div class="manage-row' + (isActive ? '' : ' is-inactive') + '">' +
+          '<div class="manage-info">' +
+          '<div class="manage-title">' +
+          escapeHtml(fc.name) +
+          '</div>' +
+          '<div class="manage-sub">' +
+          escapeHtml(formatVnd(fc.amount) + ' / tháng · Ngày ' + (fc.dueDay || 1) + ' · ' + ownerLabel) +
+          '</div>' +
+          '</div>' +
+          '<div class="manage-actions">' +
+          '<button type="button" class="fc-toggle-btn' + (isActive ? ' is-on' : '') + '" data-toggle-fc="' +
+          escapeHtml(fc.id) +
+          '">' +
+          (isActive ? 'Bật' : 'Tắt') +
+          '</button>' +
+          '<button type="button" class="tx-act-btn" data-edit-fc="' +
+          escapeHtml(fc.id) +
+          '">Sửa</button>' +
+          '<button type="button" class="tx-act-btn danger" data-del-fc="' +
+          escapeHtml(fc.id) +
+          '">Xóa</button>' +
+          '</div>' +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  function openFixedCostModal(existingFc) {
+    const fc = existingFc || {
+      id: '',
+      name: '',
+      amount: 0,
+      dueDay: 5,
+      categoryId: '',
+      owner: 'shared',
+      active: true,
+      note: ''
+    };
+    const members = getMembers();
+    const expCats = state.data.categories.filter((c) => c.type === 'expense' && c.active !== false);
+
+    const html =
+      '<form id="fcForm" class="stack-sm">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mFcName">Tên chi phí cố định</label>' +
+      '<input type="text" id="mFcName" class="input" maxlength="80" value="' +
+      escapeHtml(fc.name) +
+      '" placeholder="Ví dụ: Tiền nhà, Internet, Gửi xe..." required>' +
+      '</div>' +
+      '<div class="grid-2">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mFcAmount">Số tiền / tháng (VND)</label>' +
+      '<input type="text" id="mFcAmount" class="input" inputmode="numeric" value="' +
+      (fc.amount > 0 ? escapeHtml(formatNumberDots(fc.amount)) : '') +
+      '" required>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mFcDueDay">Ngày đóng (1–31)</label>' +
+      '<input type="number" id="mFcDueDay" class="input" inputmode="numeric" min="1" max="31" value="' +
+      (fc.dueDay || 5) +
+      '">' +
+      '</div>' +
+      '</div>' +
+      '<div class="grid-2">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mFcOwner">Người chi</label>' +
+      '<select id="mFcOwner" class="input">' +
+      '<option value="shared"' + (fc.owner === 'shared' ? ' selected' : '') + '>Chung</option>' +
+      members
+        .map(
+          (m) =>
+            '<option value="' + escapeHtml(m.id) + '"' + (fc.owner === m.id ? ' selected' : '') + '>' + escapeHtml(m.name) + '</option>'
+        )
+        .join('') +
+      '</select>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mFcCat">Danh mục</label>' +
+      '<select id="mFcCat" class="input">' +
+      '<option value="">Không chọn</option>' +
+      expCats
+        .map(
+          (c) =>
+            '<option value="' + escapeHtml(c.id) + '"' + (fc.categoryId === c.id ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>'
+        )
+        .join('') +
+      '</select>' +
+      '</div>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mFcNote">Ghi chú</label>' +
+      '<input type="text" id="mFcNote" class="input" maxlength="300" value="' +
+      escapeHtml(fc.note || '') +
+      '" placeholder="Không bắt buộc">' +
+      '</div>' +
+      '<label class="switch-label">' +
+      '<input type="checkbox" id="mFcActive"' + (fc.active !== false ? ' checked' : '') + '>' +
+      '<span>Tính vào Dự chi hàng tháng</span>' +
+      '</label>' +
+      '<button type="submit" class="btn btn-primary btn-block">Lưu chi phí cố định</button>' +
+      '</form>';
+
+    openModal(fc.id ? 'Sửa chi phí cố định' : 'Thêm chi phí cố định', html, (body) => {
+      attachNumericFormatter(body.querySelector('#mFcAmount'), false);
+      body.querySelector('#fcForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const name = body.querySelector('#mFcName').value.trim();
+        const amount = parseVndInput(body.querySelector('#mFcAmount').value);
+        if (!name || amount <= 0) {
+          showToast('Vui lòng nhập tên và số tiền hợp lệ.', 'error');
+          return;
+        }
+        const record = {
+          id: fc.id || makeTempId('fc'),
+          name,
+          amount,
+          dueDay: Math.max(1, Math.min(31, parseInt(body.querySelector('#mFcDueDay').value, 10) || 1)),
+          categoryId: body.querySelector('#mFcCat').value || '',
+          owner: body.querySelector('#mFcOwner').value || 'shared',
+          active: body.querySelector('#mFcActive').checked,
+          note: body.querySelector('#mFcNote').value.trim()
+        };
+        const isNew = !fc.id;
+        const snapshot = getFixedCosts().slice();
+        if (!Array.isArray(state.data.fixedCosts)) state.data.fixedCosts = [];
+        const idx = state.data.fixedCosts.findIndex((x) => x.id === record.id);
+        if (idx !== -1) state.data.fixedCosts[idx] = record;
+        else state.data.fixedCosts.push(record);
+        saveCachedData();
+        closeModal();
+        renderAll();
+        showToast('Đã lưu chi phí cố định.', 'success');
+
+        enqueueBackgroundWrite(
+          async () => {
+            const payload = { ...record, id: isNew ? undefined : resolveServerId(record.id) };
+            const res = await apiCall('saveFixedCost', payload);
+            const saved = res && res.fixedCost;
+            if (saved && saved.id) {
+              if (isNew) tempIdToRealId[record.id] = saved.id;
+              const i = state.data.fixedCosts.findIndex((x) => x.id === record.id || x.id === saved.id);
+              if (i !== -1) state.data.fixedCosts[i] = saved;
+              saveCachedData();
+              if (state.activeTab === 'deferred') renderFixedCosts();
+            }
+          },
+          () => {
+            state.data.fixedCosts = snapshot;
+          }
+        );
+      });
+    });
+  }
+
+  // ==================== FUTURE FORECAST CHART IN TRẢ SAU TAB ====================
+  function renderDeferredForecastCard() {
+    const verdictEl = $('defForecastVerdict');
+    const kpiEl = $('defForecastKpis');
+    const chartWrap = $('defForecastChartWrap');
+    const tableEl = $('defForecastTable');
+    if (!verdictEl || !kpiEl || !chartWrap || !tableEl) return;
+
+    const monthsCount = Math.max(3, Math.min(12, Number(state.deferred.forecastMonths) || 6));
+    document.querySelectorAll('#deferredForecastRange [data-fc-months]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.fcMonths) === monthsCount);
+    });
+
+    const curYM = getCurrentMonthStr();
+    const balances = computeBalances();
+    const curMonthDue = compute12MonthSchedule(curYM, 'all')[0].remaining;
+    const overdueDue = computeOverdueTotal(curYM, 'all');
+    const dueNow = curMonthDue + overdueDue;
+    const startBal = balances.total - dueNow;
+    const proj = buildFutureCashflowProjection(monthsCount, startBal);
+
+    if (proj.totalIncome === 0 && proj.totalSpend === 0) {
+      verdictEl.className = 'forecast-verdict neutral';
+      verdictEl.textContent = 'Thêm Thu nhập cố định (Setting) hoặc Chi phí cố định để xem biểu đồ tương lai.';
+      kpiEl.innerHTML = '';
+      chartWrap.innerHTML = '';
+      tableEl.innerHTML = '';
+      return;
+    }
+
+    if (proj.avgNet > 0) {
+      verdictEl.className = proj.endBalance >= 0 ? 'forecast-verdict positive' : 'forecast-verdict neutral';
+      verdictEl.textContent =
+        'Trung bình mỗi tháng dư +' +
+        formatVnd(proj.avgNet) +
+        '. Sau ' +
+        monthsCount +
+        ' tháng dự kiến tích lũy ' +
+        formatVnd(proj.endBalance) +
+        '.';
+    } else if (proj.avgNet < 0) {
+      verdictEl.className = 'forecast-verdict negative';
+      verdictEl.textContent =
+        'Dự chi cao hơn dự thu khoảng ' +
+        formatVnd(Math.abs(proj.avgNet)) +
+        '/tháng' +
+        (proj.firstNegativeMonth ? ' — hụt từ ' + formatMonthVN(proj.firstNegativeMonth) + '.' : '.');
+    } else {
+      verdictEl.className = 'forecast-verdict neutral';
+      verdictEl.textContent = 'Dự thu vừa bằng dự chi mỗi tháng (~0 ₫ dư).';
+    }
+
+    kpiEl.innerHTML =
+      '<div class="burn-box"><span>Dự thu TB / tháng</span><strong style="color:var(--income)">' +
+      escapeHtml(formatVnd(proj.avgIncome)) +
+      '</strong></div>' +
+      '<div class="burn-box"><span>Dự chi TB / tháng</span><strong style="color:var(--expense)">' +
+      escapeHtml(formatVnd(proj.avgSpend)) +
+      '</strong></div>' +
+      '<div class="burn-box"><span>Dư / Thiếu TB</span><strong style="color:' +
+      (proj.avgNet >= 0 ? 'var(--income)' : 'var(--expense)') +
+      '">' +
+      escapeHtml((proj.avgNet >= 0 ? '+' : '') + formatVnd(proj.avgNet)) +
+      '</strong></div>' +
+      '<div class="burn-box"><span>Tích lũy sau ' +
+      monthsCount +
+      'T</span><strong style="color:' +
+      (proj.endBalance >= 0 ? 'var(--primary-text)' : 'var(--expense)') +
+      '">' +
+      escapeHtml(formatVnd(proj.endBalance)) +
+      '</strong></div>';
+
+    // Dual stacked bar (Dự thu vs Chi cố định + Sao kê + Nợ kỳ hạn) + cumulative net line sparkline
+    const rows = proj.rows;
+    const W = 460;
+    const H = 188;
+    const padL = 42;
+    const padR = 10;
+    const padT = 16;
+    const padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const colW = plotW / rows.length;
+    const maxV = Math.max(1, proj.maxBarVal);
+
+    const gridHtml = [0, 0.5, 1]
+      .map((t) => {
+        const y = padT + plotH * (1 - t);
+        return (
+          '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) +
+          '" stroke="var(--border)" stroke-dasharray="' + (t === 0 ? '0' : '3,3') + '" stroke-width="1"/>' +
+          '<text x="' + (padL - 4) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="var(--text-muted)">' +
+          escapeHtml(formatAxisTick(Math.round(maxV * t))) + '</text>'
+        );
+      })
+      .join('');
+
+    const barsHtml = rows
+      .map((r, idx) => {
+        const x0 = padL + idx * colW;
+        const bw = Math.max(5, Math.min(18, (colW - 10) / 2));
+        const gap = Math.max(2, bw * 0.2);
+        const startX = x0 + (colW - (bw * 2 + gap)) / 2;
+        const spendX = startX + bw + gap;
+
+        const hInc = r.income > 0 ? Math.max(2, (r.income / maxV) * plotH) : 0;
+        const hLiv = r.living > 0 ? Math.max(2, (r.living / maxV) * plotH) : 0;
+        const hDef = r.deferred > 0 ? Math.max(2, (r.deferred / maxV) * plotH) : 0;
+        const hLoan = r.loanBorrow > 0 ? Math.max(2, (r.loanBorrow / maxV) * plotH) : 0;
+
+        const showLbl = rows.length <= 6 || idx % 2 === 0 || idx === rows.length - 1;
+        return (
+          (hInc > 0 ? '<rect x="' + startX.toFixed(1) + '" y="' + (padT + plotH - hInc).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hInc.toFixed(1) + '" rx="2" fill="#059669"/>' : '') +
+          (hLiv > 0 ? '<rect x="' + spendX.toFixed(1) + '" y="' + (padT + plotH - hLiv).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hLiv.toFixed(1) + '" rx="1.5" fill="#dc2626"/>' : '') +
+          (hDef > 0 ? '<rect x="' + spendX.toFixed(1) + '" y="' + (padT + plotH - hLiv - hDef).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hDef.toFixed(1) + '" rx="1.5" fill="#f59e0b"/>' : '') +
+          (hLoan > 0 ? '<rect x="' + spendX.toFixed(1) + '" y="' + (padT + plotH - hLiv - hDef - hLoan).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hLoan.toFixed(1) + '" rx="1.5" fill="#7c3aed"/>' : '') +
+          (showLbl
+            ? '<text x="' + (x0 + colW / 2).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle" font-size="9.5" font-weight="' +
+              (r.net < 0 ? '800' : '600') + '" fill="' + (r.net < 0 ? 'var(--expense)' : 'var(--text-muted)') + '">' +
+              escapeHtml(r.shortLabel) + '</text>'
+            : '')
+        );
+      })
+      .join('');
+
+    // Dashed cumulative balance line overlaid cleanly using its own min..max scale
+    const balVals = rows.map((r) => r.projectedBalance);
+    const minB = Math.min(...balVals);
+    const maxB = Math.max(...balVals);
+    const spanB = Math.max(1, maxB - minB);
+    const linePts = rows
+      .map((r, idx) => {
+        const cx = padL + idx * colW + colW / 2;
+        const cy = padT + 6 + (plotH - 12) * (1 - (r.projectedBalance - minB) / spanB);
+        return cx.toFixed(1) + ',' + cy.toFixed(1);
+      })
+      .join(' ');
+    const lineHtml =
+      '<polyline points="' + linePts + '" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="4,3"/>' +
+      rows
+        .map((r, idx) => {
+          const cx = padL + idx * colW + colW / 2;
+          const cy = padT + 6 + (plotH - 12) * (1 - (r.projectedBalance - minB) / spanB);
+          return '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="2.8" fill="#2563eb"/>';
+        })
+        .join('');
+
+    chartWrap.innerHTML =
+      '<div class="forecast-legend-row">' +
+      '<span class="forecast-legend-item"><i class="forecast-legend-swatch" style="background:#059669"></i>Dự thu</span>' +
+      '<span class="forecast-legend-item"><i class="forecast-legend-swatch" style="background:#dc2626"></i>Cố định</span>' +
+      '<span class="forecast-legend-item"><i class="forecast-legend-swatch" style="background:#f59e0b"></i>Sao kê</span>' +
+      '<span class="forecast-legend-item"><i class="forecast-legend-swatch" style="background:#7c3aed"></i>Nợ kỳ hạn</span>' +
+      '<span class="forecast-legend-item"><i class="forecast-legend-swatch" style="background:#2563eb"></i>Tích lũy</span>' +
+      '</div>' +
+      '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Biểu đồ dự thu dự chi tương lai">' +
+      gridHtml + barsHtml + lineHtml + '</svg>';
+
+    tableEl.innerHTML = rows
+      .map((r) => {
+        const parts = [];
+        if (r.living > 0) parts.push('Cố định ' + formatVnd(r.living));
+        if (r.deferred > 0) parts.push('Sao kê ' + formatVnd(r.deferred));
+        if (r.loanBorrow > 0) parts.push('Nợ ' + formatVnd(r.loanBorrow));
+        return (
+          '<div class="forecast-row">' +
+          '<div class="forecast-row-top"><strong>' + escapeHtml(formatMonthVN(r.ym)) + '</strong>' +
+          '<strong style="color:' + (r.net >= 0 ? 'var(--income)' : 'var(--expense)') + '">' +
+          escapeHtml((r.net >= 0 ? 'Dư +' : 'Thiếu ') + formatVnd(r.net)) + '</strong></div>' +
+          '<div class="forecast-row-sub"><span>Dự thu ' + escapeHtml(formatVnd(r.income)) +
+          (parts.length ? ' · ' + escapeHtml(parts.join(' + ')) : '') +
+          '</span><span style="font-weight:700;color:' + (r.projectedBalance >= 0 ? 'var(--text)' : 'var(--expense)') +
+          '">Tích lũy: ' + escapeHtml(formatVnd(r.projectedBalance)) + '</span></div></div>'
+        );
+      })
+      .join('');
+  }
+
+  // ==================== TAB 4: HŨ TIẾT KIỆM & MƯỢN NỢ CÓ KỲ HẠN ====================
+  function renderGoals() {
+    const view = state.goals.view === 'loans' ? 'loans' : 'jars';
+    document.querySelectorAll('#goalsSubTabSwitch [data-goals-view]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.goalsView === view);
+    });
+    if ($('goalsJarsPanel')) $('goalsJarsPanel').classList.toggle('hidden', view !== 'jars');
+    if ($('goalsLoansPanel')) $('goalsLoansPanel').classList.toggle('hidden', view !== 'loans');
+
+    renderJars();
+    renderLoans();
+  }
+
+  function renderJars() {
+    const listEl = $('jarsList');
+    if (!listEl) return;
+    const jars = getJars();
+    const totalSaved = jars.reduce((s, j) => s + Math.max(0, Math.round(Number(j.currentAmount) || 0)), 0);
+    const totalTarget = jars.reduce((s, j) => s + Math.max(0, Math.round(Number(j.targetAmount) || 0)), 0);
+    const totalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+
+    if ($('jarsTotalSaved')) $('jarsTotalSaved').textContent = formatVnd(totalSaved);
+    if ($('jarsTotalTargetLabel')) $('jarsTotalTargetLabel').textContent = 'Mục tiêu: ' + formatVnd(totalTarget);
+    if ($('jarsTotalPctLabel')) $('jarsTotalPctLabel').textContent = totalPct + '%';
+    if ($('jarsTotalBar')) $('jarsTotalBar').style.width = totalPct + '%';
+
+    if (!jars.length) {
+      listEl.innerHTML =
+        '<div class="card empty-hint">Chưa có hũ tiết kiệm nào. Bấm "+ Tạo hũ tiết kiệm" để bắt đầu tích lũy!</div>';
+      return;
+    }
+
+    const curYM = getCurrentMonthStr();
+    listEl.innerHTML = jars
+      .map((j) => {
+        const saved = Math.max(0, Math.round(Number(j.currentAmount) || 0));
+        const target = Math.max(0, Math.round(Number(j.targetAmount) || 0));
+        const pct = target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0;
+        const remain = Math.max(0, target - saved);
+        const color = isValidHexColor(j.color) ? j.color : '#0f766e';
+        const ownerLabel = j.owner && j.owner !== 'shared' ? getMemberName(j.owner) : 'Chung';
+
+        let planNote = '';
+        if (remain <= 0 && target > 0) {
+          planNote = 'Đã đạt mục tiêu 🎉';
+        } else if (j.targetDate && /^\d{4}-\d{2}/.test(j.targetDate)) {
+          const mLeft = Math.max(1, monthsBetweenYM(curYM, j.targetDate.slice(0, 7)));
+          const needPerMonth = Math.ceil(remain / mLeft);
+          planNote = 'Hạn ' + formatDateVN(j.targetDate) + ' · cần ~' + formatVnd(needPerMonth) + '/tháng';
+        } else if (Number(j.monthlyPlan) > 0) {
+          const mEst = Math.ceil(remain / Number(j.monthlyPlan));
+          planNote = 'Góp ' + formatVnd(j.monthlyPlan) + '/tháng (~' + mEst + ' tháng nữa)';
+        }
+
+        return (
+          '<div class="card jar-card" style="--jar-color:' + color + '">' +
+          '<div class="jar-head">' +
+          '<div><div class="jar-title">' + escapeHtml(j.name) + '</div>' +
+          '<div class="jar-meta">' + escapeHtml(ownerLabel + (planNote ? ' · ' + planNote : '')) + '</div></div>' +
+          '<span class="badge" style="background:' + color + '20;color:' + color + '">' + pct + '%</span>' +
+          '</div>' +
+          '<div class="jar-amounts">' +
+          '<strong class="jar-saved">' + escapeHtml(formatVnd(saved)) + '</strong>' +
+          '<span class="jar-target">/ ' + escapeHtml(formatVnd(target)) + '</span>' +
+          '</div>' +
+          '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;background:' + color + '"></div></div>' +
+          (j.note ? '<div class="jar-meta">' + escapeHtml(j.note) + '</div>' : '') +
+          '<div class="jar-actions">' +
+          '<button type="button" class="btn btn-sm btn-primary" data-jar-deposit="' + escapeHtml(j.id) + '">+ Nạp</button>' +
+          '<button type="button" class="btn btn-sm btn-secondary" data-jar-withdraw="' + escapeHtml(j.id) + '">− Rút</button>' +
+          '<button type="button" class="tx-act-btn" data-edit-jar="' + escapeHtml(j.id) + '">Sửa</button>' +
+          '<button type="button" class="tx-act-btn danger" data-del-jar="' + escapeHtml(j.id) + '">Xóa</button>' +
+          '</div>' +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  function openJarModal(existingJar) {
+    const j = existingJar || {
+      id: '',
+      name: '',
+      targetAmount: 10000000,
+      currentAmount: 0,
+      monthlyPlan: 0,
+      targetDate: '',
+      owner: 'shared',
+      color: '#0f766e',
+      note: ''
+    };
+    let selectedColor = isValidHexColor(j.color) ? j.color.toLowerCase() : '#0f766e';
+    const members = getMembers();
+
+    const html =
+      '<form id="jarForm" class="stack-sm">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJarName">Tên hũ tiết kiệm</label>' +
+      '<input type="text" id="mJarName" class="input" maxlength="80" value="' + escapeHtml(j.name) + '" placeholder="Ví dụ: Quỹ dự phòng, Du lịch..." required>' +
+      '</div>' +
+      '<div class="grid-2">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJarTarget">Mục tiêu (VND)</label>' +
+      '<input type="text" id="mJarTarget" class="input" inputmode="numeric" value="' + (j.targetAmount > 0 ? escapeHtml(formatNumberDots(j.targetAmount)) : '') + '" required>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJarCurrent">Đã có (VND)</label>' +
+      '<input type="text" id="mJarCurrent" class="input" inputmode="numeric" value="' + (j.currentAmount > 0 ? escapeHtml(formatNumberDots(j.currentAmount)) : '') + '">' +
+      '</div>' +
+      '</div>' +
+      '<div class="grid-2 grid-2-mobile-stack">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJarMonthly">Góp dự kiến / tháng</label>' +
+      '<input type="text" id="mJarMonthly" class="input" inputmode="numeric" value="' + (j.monthlyPlan > 0 ? escapeHtml(formatNumberDots(j.monthlyPlan)) : '') + '" placeholder="Không bắt buộc">' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJarDate">Ngày mục tiêu</label>' +
+      '<input type="date" id="mJarDate" class="input" value="' + escapeHtml(j.targetDate || '') + '">' +
+      '</div>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJarOwner">Sở hữu</label>' +
+      '<select id="mJarOwner" class="input">' +
+      '<option value="shared"' + (j.owner === 'shared' ? ' selected' : '') + '>Chung</option>' +
+      members.map((m) => '<option value="' + escapeHtml(m.id) + '"' + (j.owner === m.id ? ' selected' : '') + '>' + escapeHtml(m.name) + '</option>').join('') +
+      '</select>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm">Màu hũ</label>' +
+      '<div id="mJarColorPicker"></div>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJarNote">Ghi chú</label>' +
+      '<input type="text" id="mJarNote" class="input" maxlength="300" value="' + escapeHtml(j.note || '') + '" placeholder="Không bắt buộc">' +
+      '</div>' +
+      '<button type="submit" class="btn btn-primary btn-block">Lưu hũ tiết kiệm</button>' +
+      '</form>';
+
+    openModal(j.id ? 'Sửa hũ tiết kiệm' : 'Tạo hũ tiết kiệm', html, (body) => {
+      attachNumericFormatter(body.querySelector('#mJarTarget'), false);
+      attachNumericFormatter(body.querySelector('#mJarCurrent'), false);
+      attachNumericFormatter(body.querySelector('#mJarMonthly'), false);
+      mountGradientColorPicker(body.querySelector('#mJarColorPicker'), {
+        initialHex: selectedColor,
+        onChange: (hex) => { selectedColor = hex; }
+      });
+
+      body.querySelector('#jarForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const name = body.querySelector('#mJarName').value.trim();
+        const targetAmount = parseVndInput(body.querySelector('#mJarTarget').value);
+        if (!name || targetAmount <= 0) {
+          showToast('Vui lòng nhập tên hũ và mục tiêu lớn hơn 0.', 'error');
+          return;
+        }
+        const record = {
+          id: j.id || makeTempId('jar'),
+          name,
+          targetAmount,
+          currentAmount: parseVndInput(body.querySelector('#mJarCurrent').value),
+          monthlyPlan: parseVndInput(body.querySelector('#mJarMonthly').value),
+          targetDate: body.querySelector('#mJarDate').value || '',
+          owner: body.querySelector('#mJarOwner').value || 'shared',
+          color: selectedColor,
+          note: body.querySelector('#mJarNote').value.trim(),
+          createdAt: j.createdAt || getNowStr()
+        };
+        const isNew = !j.id;
+        const snapshot = getJars().slice();
+        if (!Array.isArray(state.data.jars)) state.data.jars = [];
+        const idx = state.data.jars.findIndex((x) => x.id === record.id);
+        if (idx !== -1) state.data.jars[idx] = record;
+        else state.data.jars.push(record);
+        pushRecentColor(selectedColor);
+        saveCachedData();
+        closeModal();
+        renderGoals();
+        showToast('Đã lưu hũ tiết kiệm.', 'success');
+
+        enqueueBackgroundWrite(
+          async () => {
+            const payload = { ...record, id: isNew ? undefined : resolveServerId(record.id) };
+            const res = await apiCall('saveJar', payload);
+            const saved = res && res.jar;
+            if (saved && saved.id) {
+              if (isNew) tempIdToRealId[record.id] = saved.id;
+              const i = state.data.jars.findIndex((x) => x.id === record.id || x.id === saved.id);
+              if (i !== -1) state.data.jars[i] = saved;
+              saveCachedData();
+              if (state.activeTab === 'goals') renderJars();
+            }
+          },
+          () => {
+            state.data.jars = snapshot;
+          }
+        );
+      });
+    });
+  }
+
+  function openJarMoveModal(jar, mode) {
+    const isDeposit = mode === 'deposit';
+    const members = getMembers();
+    const defaultOwner = jar.owner && jar.owner !== 'shared' ? jar.owner : members[0] ? members[0].id : '';
+    const html =
+      '<form id="jarMoveForm" class="stack-sm">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mJmAmount">' + (isDeposit ? 'Số tiền nạp vào hũ (VND)' : 'Số tiền rút ra (VND)') + '</label>' +
+      '<input type="text" id="mJmAmount" class="input" inputmode="numeric" placeholder="0" required>' +
+      '</div>' +
+      '<label class="switch-label">' +
+      '<input type="checkbox" id="mJmRecordCash">' +
+      '<span>' + (isDeposit ? 'Đồng thời trừ khỏi tiền mặt / CK' : 'Đồng thời cộng về tiền mặt / CK') + '</span>' +
+      '</label>' +
+      '<div class="field hidden" id="mJmOwnerWrap">' +
+      '<label class="field-label-sm" for="mJmOwner">Thành viên</label>' +
+      '<select id="mJmOwner" class="input">' +
+      members.map((m) => '<option value="' + escapeHtml(m.id) + '"' + (m.id === defaultOwner ? ' selected' : '') + '>' + escapeHtml(m.name) + '</option>').join('') +
+      '</select>' +
+      '</div>' +
+      '<button type="submit" class="btn btn-primary btn-block">' + (isDeposit ? 'Nạp vào hũ' : 'Rút khỏi hũ') + '</button>' +
+      '</form>';
+
+    openModal((isDeposit ? 'Nạp: ' : 'Rút: ') + jar.name, html, (body) => {
+      attachNumericFormatter(body.querySelector('#mJmAmount'), false);
+      const cb = body.querySelector('#mJmRecordCash');
+      const ownerWrap = body.querySelector('#mJmOwnerWrap');
+      cb.addEventListener('change', () => ownerWrap.classList.toggle('hidden', !cb.checked || !members.length));
+
+      body.querySelector('#jarMoveForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const amt = parseVndInput(body.querySelector('#mJmAmount').value);
+        if (amt <= 0) {
+          showToast('Vui lòng nhập số tiền lớn hơn 0.', 'error');
+          return;
+        }
+        const cur = Math.max(0, Math.round(Number(jar.currentAmount) || 0));
+        if (!isDeposit && amt > cur) {
+          showToast('Số tiền rút vượt quá số dư trong hũ.', 'error');
+          return;
+        }
+        const nextAmount = isDeposit ? cur + amt : cur - amt;
+        const snapshot = getJars().slice();
+        const updated = { ...jar, currentAmount: nextAmount };
+        const idx = state.data.jars.findIndex((x) => x.id === jar.id);
+        if (idx !== -1) state.data.jars[idx] = updated;
+
+        const alsoCash = cb.checked && members.length > 0;
+        const cashOwner = body.querySelector('#mJmOwner') ? body.querySelector('#mJmOwner').value : defaultOwner;
+        let cashTx = null;
+        if (alsoCash) {
+          cashTx = {
+            id: makeTempId('tx'),
+            date: getTodayStr(),
+            type: isDeposit ? 'expense' : 'income',
+            amount: amt,
+            owner: cashOwner,
+            toOwner: '',
+            categoryId: '',
+            methodId: 'pm_cash',
+            channel: 'ch_cash',
+            installments: 1,
+            monthlyRate: 0,
+            firstBillMonth: '',
+            lastBillMonth: '',
+            monthlyPayment: 0,
+            note: (isDeposit ? 'Nạp hũ: ' : 'Rút hũ: ') + jar.name,
+            billMonthRef: '',
+            createdAt: getNowStr()
+          };
+          state.data.transactions.push(cashTx);
+        }
+
+        saveCachedData();
+        closeModal();
+        renderAll();
+        showToast(isDeposit ? 'Đã nạp ' + formatVnd(amt) + ' vào hũ!' : 'Đã rút ' + formatVnd(amt) + ' từ hũ!', 'success');
+
+        if (cashTx) enqueueAddTx(cashTx);
+        enqueueBackgroundWrite(
+          async () => {
+            await apiCall('saveJar', { ...updated, id: resolveServerId(updated.id) });
+          },
+          () => {
+            state.data.jars = snapshot;
+          }
+        );
+      });
+    });
+  }
+
+  function renderLoans() {
+    const listEl = $('loansList');
+    if (!listEl) return;
+    const loans = getLoans();
+    const curYM = getCurrentMonthStr();
+
+    let borrowRemTotal = 0;
+    let lendRemTotal = 0;
+    for (const loan of loans) {
+      const s = computeLoanSchedule(loan);
+      if (loan.direction === 'lend') lendRemTotal += s.remainingAmount;
+      else borrowRemTotal += s.remainingAmount;
+    }
+    const curDues = computeLoanDuesForMonth(curYM);
+    if ($('loansBorrowTotal')) $('loansBorrowTotal').textContent = formatVnd(borrowRemTotal);
+    if ($('loansLendTotal')) $('loansLendTotal').textContent = formatVnd(lendRemTotal);
+    if ($('loansBorrowMonth')) $('loansBorrowMonth').textContent = formatVnd(curDues.borrowDue);
+    if ($('loansLendMonth')) $('loansLendMonth').textContent = formatVnd(curDues.lendDue);
+
+    const dirFilter = state.goals.loanDir || 'all';
+    document.querySelectorAll('#loansDirFilter [data-loan-dir]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.loanDir === dirFilter);
+    });
+
+    const filtered = dirFilter === 'all' ? loans : loans.filter((l) => l.direction === dirFilter);
+    if (!filtered.length) {
+      listEl.innerHTML =
+        '<div class="card empty-hint">Chưa có khoản mượn nợ có kỳ hạn nào. Bấm "+ Thêm" để theo dõi lịch trả/thu tự động.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((loan) => {
+        const isLend = loan.direction === 'lend';
+        const sched = computeLoanSchedule(loan);
+        const isSettled = sched.remainingAmount <= 0 || sched.paidCount >= sched.termMonths;
+        const pct = Math.min(100, Math.round((sched.paidCount / sched.termMonths) * 100));
+
+        const termsHtml = sched.terms
+          .map(
+            (t) =>
+              '<div class="loan-sched-row' + (t.isPaid ? ' is-paid' : t.isNext ? ' is-next' : '') + '">' +
+              '<span>Kỳ ' + t.termIndex + '/' + sched.termMonths + ' · ' + escapeHtml(formatMonthVN(t.ym)) + '</span>' +
+              '<strong>' + escapeHtml(formatVnd(t.amount)) + (t.isPaid ? ' ✓' : '') + '</strong>' +
+              '</div>'
+          )
+          .join('');
+
+        return (
+          '<div class="card loan-card ' + (isLend ? 'is-lend' : 'is-borrow') + (isSettled ? ' is-settled' : '') + '">' +
+          '<div class="loan-head">' +
+          '<div><div class="loan-title">' + escapeHtml(loan.name) + '</div>' +
+          '<div class="loan-sub">' +
+          escapeHtml(
+            (loan.counterparty ? loan.counterparty + ' · ' : '') +
+              'Ngày ' + (loan.dueDay || 15) + ' · Lãi ' + formatRatePct(sched.rate) + '%/tháng'
+          ) +
+          '</div></div>' +
+          '<span class="badge ' + (isLend ? 'badge-income' : 'badge-expense') + '">' +
+          (isSettled ? 'Đã tất toán' : isLend ? 'Cho mượn' : 'Mượn nợ') +
+          '</span>' +
+          '</div>' +
+          '<div class="loan-stats-row">' +
+          '<div class="loan-stat"><span>Còn lại</span><strong>' + escapeHtml(formatVnd(sched.remainingAmount)) + '</strong></div>' +
+          '<div class="loan-stat"><span>Mỗi kỳ</span><strong>' + escapeHtml(formatVnd(sched.baseMp)) + '</strong></div>' +
+          '<div class="loan-stat"><span>Tiến độ</span><strong>' + sched.paidCount + '/' + sched.termMonths + ' kỳ</strong></div>' +
+          '</div>' +
+          '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;background:' +
+          (isLend ? 'var(--income)' : 'var(--expense)') + '"></div></div>' +
+          (loan.note ? '<div class="loan-sub">' + escapeHtml(loan.note) + '</div>' : '') +
+          '<details class="loan-sched-details"><summary>Xem lịch ' + sched.termMonths + ' kỳ</summary><div class="loan-sched-list">' +
+          termsHtml + '</div></details>' +
+          '<div class="jar-actions">' +
+          (!isSettled && sched.nextTerm
+            ? '<button type="button" class="btn btn-sm btn-primary" data-loan-pay="' + escapeHtml(loan.id) + '">' +
+              (isLend ? 'Thu kỳ ' : 'Trả kỳ ') + sched.nextTerm.termIndex + '</button>'
+            : '') +
+          (!isSettled
+            ? '<button type="button" class="btn btn-sm btn-secondary" data-loan-settle="' + escapeHtml(loan.id) + '">Tất toán</button>'
+            : '') +
+          '<button type="button" class="tx-act-btn" data-edit-loan="' + escapeHtml(loan.id) + '">Sửa</button>' +
+          '<button type="button" class="tx-act-btn danger" data-del-loan="' + escapeHtml(loan.id) + '">Xóa</button>' +
+          '</div>' +
+          '</div>'
+        );
+      })
+      .join('');
+  }
+
+  function openLoanModal(existingLoan) {
+    const loan = existingLoan || {
+      id: '',
+      name: '',
+      direction: 'borrow',
+      counterparty: '',
+      principal: 0,
+      termMonths: 6,
+      monthlyRate: 0,
+      startMonth: addMonthsYM(getCurrentMonthStr(), 1),
+      dueDay: 15,
+      paidCount: 0,
+      owner: 'shared',
+      note: ''
+    };
+    const members = getMembers();
+
+    const html =
+      '<form id="loanForm" class="stack-sm">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanName">Tên khoản nợ</label>' +
+      '<input type="text" id="mLoanName" class="input" maxlength="80" value="' + escapeHtml(loan.name) + '" placeholder="Ví dụ: Vay mua xe, Cho bạn mượn..." required>' +
+      '</div>' +
+      '<div class="grid-2">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanDir">Loại</label>' +
+      '<select id="mLoanDir" class="input">' +
+      '<option value="borrow"' + (loan.direction !== 'lend' ? ' selected' : '') + '>Mượn nợ</option>' +
+      '<option value="lend"' + (loan.direction === 'lend' ? ' selected' : '') + '>Cho mượn</option>' +
+      '</select>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanCounter">Đối tác / Người</label>' +
+      '<input type="text" id="mLoanCounter" class="input" maxlength="80" value="' + escapeHtml(loan.counterparty || '') + '" placeholder="Tên người / Ngân hàng">' +
+      '</div>' +
+      '</div>' +
+      '<div class="grid-2">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanPrincipal">Tiền gốc (VND)</label>' +
+      '<input type="text" id="mLoanPrincipal" class="input" inputmode="numeric" value="' + (loan.principal > 0 ? escapeHtml(formatNumberDots(loan.principal)) : '') + '" required>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanTerms">Số kỳ (tháng)</label>' +
+      '<input type="number" id="mLoanTerms" class="input" inputmode="numeric" min="1" max="120" value="' + (loan.termMonths || 6) + '">' +
+      '</div>' +
+      '</div>' +
+      '<div class="grid-2 grid-2-mobile-stack">' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanStartMonth">Tháng trả kỳ đầu</label>' +
+      '<input type="month" id="mLoanStartMonth" class="input" value="' + escapeHtml(loan.startMonth || getCurrentMonthStr()) + '" required>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanDueDay">Ngày đến hạn (1–31)</label>' +
+      '<input type="number" id="mLoanDueDay" class="input" inputmode="numeric" min="1" max="31" value="' + (loan.dueDay || 15) + '">' +
+      '</div>' +
+      '</div>' +
+      '<div class="grid-2">' +
+      '<div class="field">' +
+      '<label class="field-label-sm label-with-tip" for="mLoanRate"><span>Lãi suất / tháng (%)</span><button type="button" class="info-tip-btn" data-info-tip="monthly_rate" aria-label="Giải thích lãi suất">!</button></label>' +
+      '<input type="text" id="mLoanRate" class="input" inputmode="decimal" value="' + escapeHtml(formatRatePct(loan.monthlyRate || 0)) + '">' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanPaidCount">Đã trả (số kỳ)</label>' +
+      '<input type="number" id="mLoanPaidCount" class="input" inputmode="numeric" min="0" max="120" value="' + (loan.paidCount || 0) + '">' +
+      '</div>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanOwner">Sở hữu</label>' +
+      '<select id="mLoanOwner" class="input">' +
+      '<option value="shared"' + (loan.owner === 'shared' ? ' selected' : '') + '>Chung</option>' +
+      members.map((m) => '<option value="' + escapeHtml(m.id) + '"' + (loan.owner === m.id ? ' selected' : '') + '>' + escapeHtml(m.name) + '</option>').join('') +
+      '</select>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label-sm" for="mLoanNote">Ghi chú</label>' +
+      '<input type="text" id="mLoanNote" class="input" maxlength="300" value="' + escapeHtml(loan.note || '') + '" placeholder="Không bắt buộc">' +
+      '</div>' +
+      '<button type="submit" class="btn btn-primary btn-block">Lưu khoản nợ</button>' +
+      '</form>';
+
+    openModal(loan.id ? 'Sửa khoản nợ' : 'Thêm khoản nợ có kỳ hạn', html, (body) => {
+      attachNumericFormatter(body.querySelector('#mLoanPrincipal'), false);
+      body.querySelector('#loanForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const name = body.querySelector('#mLoanName').value.trim();
+        const principal = parseVndInput(body.querySelector('#mLoanPrincipal').value);
+        if (!name || principal <= 0) {
+          showToast('Vui lòng nhập tên và tiền gốc lớn hơn 0.', 'error');
+          return;
+        }
+        const termMonths = Math.max(1, Math.min(120, parseInt(body.querySelector('#mLoanTerms').value, 10) || 1));
+        const paidCount = Math.max(0, Math.min(termMonths, parseInt(body.querySelector('#mLoanPaidCount').value, 10) || 0));
+        const record = {
+          id: loan.id || makeTempId('loan'),
+          name,
+          direction: body.querySelector('#mLoanDir').value === 'lend' ? 'lend' : 'borrow',
+          counterparty: body.querySelector('#mLoanCounter').value.trim(),
+          principal,
+          termMonths,
+          monthlyRate: Math.max(0, Math.min(1, parseRatePctInput(body.querySelector('#mLoanRate').value) / 100)),
+          startMonth: body.querySelector('#mLoanStartMonth').value || getCurrentMonthStr(),
+          dueDay: Math.max(1, Math.min(31, parseInt(body.querySelector('#mLoanDueDay').value, 10) || 15)),
+          paidCount,
+          owner: body.querySelector('#mLoanOwner').value || 'shared',
+          note: body.querySelector('#mLoanNote').value.trim(),
+          createdAt: loan.createdAt || getNowStr()
+        };
+        const isNew = !loan.id;
+        const snapshot = getLoans().slice();
+        if (!Array.isArray(state.data.loans)) state.data.loans = [];
+        const idx = state.data.loans.findIndex((x) => x.id === record.id);
+        if (idx !== -1) state.data.loans[idx] = record;
+        else state.data.loans.push(record);
+        saveCachedData();
+        closeModal();
+        renderAll();
+        showToast('Đã lưu khoản nợ.', 'success');
+
+        enqueueBackgroundWrite(
+          async () => {
+            const payload = { ...record, id: isNew ? undefined : resolveServerId(record.id) };
+            const res = await apiCall('saveLoan', payload);
+            const saved = res && res.loan;
+            if (saved && saved.id) {
+              if (isNew) tempIdToRealId[record.id] = saved.id;
+              const i = state.data.loans.findIndex((x) => x.id === record.id || x.id === saved.id);
+              if (i !== -1) state.data.loans[i] = saved;
+              saveCachedData();
+              if (state.activeTab === 'goals') renderLoans();
+            }
+          },
+          () => {
+            state.data.loans = snapshot;
+          }
+        );
+      });
+    });
+  }
+
+  async function handlePayLoanTerm(loanId, settleAll) {
+    const rid = resolveServerId(loanId);
+    const loan = getLoans().find((l) => l.id === loanId || l.id === rid);
+    if (!loan) return;
+    const sched = computeLoanSchedule(loan);
+    if (!sched.nextTerm) return;
+    const isLend = loan.direction === 'lend';
+    const payAmt = settleAll ? sched.remainingAmount : sched.nextTerm.amount;
+    const ok = await showConfirmModal({
+      title: settleAll ? 'Tất toán khoản nợ?' : (isLend ? 'Xác nhận đã thu kỳ ' : 'Xác nhận đã trả kỳ ') + sched.nextTerm.termIndex + '?',
+      message: loan.name + ' · ' + formatVnd(payAmt) + '. Hệ thống sẽ cập nhật tiến độ & lịch dự báo ngay.',
+      confirmText: settleAll ? 'Tất toán' : 'Xác nhận',
+      danger: false
+    });
+    if (!ok) return;
+
+    const snapshot = getLoans().slice();
+    const updated = {
+      ...loan,
+      paidCount: settleAll ? sched.termMonths : Math.min(sched.termMonths, sched.paidCount + 1)
+    };
+    const idx = state.data.loans.findIndex((x) => x.id === loan.id);
+    if (idx !== -1) state.data.loans[idx] = updated;
+    saveCachedData();
+    renderAll();
+    showToast(settleAll ? 'Đã tất toán khoản nợ!' : 'Đã cập nhật tiến độ kỳ hạn!', 'success');
+
+    enqueueBackgroundWrite(
+      async () => {
+        await apiCall('saveLoan', { ...updated, id: resolveServerId(updated.id) });
+      },
+      () => {
+        state.data.loans = snapshot;
+      }
+    );
   }
 
   function renderDeferredChannelCards(channels) {
@@ -6592,6 +7726,7 @@
     renderEntryFormState();
     renderOverview();
     renderDeferred();
+    renderGoals();
     renderSettings();
   }
 
@@ -7132,6 +8267,246 @@
           b.classList.toggle('active', b === btn);
         });
         renderSchedule12Months();
+      });
+    }
+
+    // ---- Overview Day/Month Transaction Switcher ----
+    if ($('ovTxModeSwitch')) {
+      $('ovTxModeSwitch').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tx-mode]');
+        if (!btn) return;
+        state.overview.txMode = btn.dataset.txMode === 'month' ? 'month' : 'day';
+        if (state.overview.txMode === 'day') state.overview.txDate = state.overview.txDate || getTodayStr();
+        renderOverview();
+      });
+    }
+    if ($('btnPrevTxDay')) {
+      $('btnPrevTxDay').addEventListener('click', () => {
+        state.overview.txDate = addDaysYMD(state.overview.txDate || getTodayStr(), -1);
+        renderOverview();
+      });
+    }
+    if ($('btnNextTxDay')) {
+      $('btnNextTxDay').addEventListener('click', () => {
+        state.overview.txDate = addDaysYMD(state.overview.txDate || getTodayStr(), 1);
+        renderOverview();
+      });
+    }
+    if ($('ovTxDatePicker')) {
+      $('ovTxDatePicker').addEventListener('change', (e) => {
+        if (e.target.value) {
+          state.overview.txDate = e.target.value;
+          renderOverview();
+        }
+      });
+    }
+    if ($('btnJumpTxToday')) {
+      $('btnJumpTxToday').addEventListener('click', () => {
+        state.overview.txDate = getTodayStr();
+        renderOverview();
+      });
+    }
+
+    // Auto-rollover to fresh day list when returning after midnight
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && syncTodayRollover() && state.unlocked) {
+        renderOverview();
+      }
+    });
+
+    // ---- Deferred Fixed Costs & Future Forecast Events ----
+    if ($('btnAddFixedCost')) {
+      $('btnAddFixedCost').addEventListener('click', () => openFixedCostModal(null));
+    }
+    if ($('fixedCostsList')) {
+      $('fixedCostsList').addEventListener('click', async (e) => {
+        const toggleBtn = e.target.closest('[data-toggle-fc]');
+        if (toggleBtn) {
+          const tid = toggleBtn.dataset.toggleFc;
+          const trid = resolveServerId(tid);
+          const fc = getFixedCosts().find((x) => x.id === tid || x.id === trid);
+          if (!fc) return;
+          const snapshot = getFixedCosts().slice();
+          const updated = { ...fc, active: fc.active === false };
+          const idx = state.data.fixedCosts.findIndex((x) => x.id === fc.id);
+          if (idx !== -1) state.data.fixedCosts[idx] = updated;
+          saveCachedData();
+          renderAll();
+          enqueueBackgroundWrite(
+            async () => {
+              await apiCall('saveFixedCost', { ...updated, id: resolveServerId(updated.id) });
+            },
+            () => {
+              state.data.fixedCosts = snapshot;
+            }
+          );
+          return;
+        }
+        const editBtn = e.target.closest('[data-edit-fc]');
+        if (editBtn) {
+          const eid = editBtn.dataset.editFc;
+          const erid = resolveServerId(eid);
+          const fc = getFixedCosts().find((x) => x.id === eid || x.id === erid);
+          if (fc) openFixedCostModal(fc);
+          return;
+        }
+        const delBtn = e.target.closest('[data-del-fc]');
+        if (delBtn) {
+          const id = delBtn.dataset.delFc;
+          const rid = resolveServerId(id);
+          const ok = await showConfirmModal({
+            title: 'Xóa chi phí cố định?',
+            message: 'Khoản này sẽ không còn được tính vào Dự chi các tháng tới.',
+            confirmText: 'Xóa',
+            danger: true
+          });
+          if (!ok) return;
+          const snapshot = getFixedCosts().slice();
+          state.data.fixedCosts = snapshot.filter((x) => x.id !== id && x.id !== rid);
+          saveCachedData();
+          renderAll();
+          enqueueBackgroundWrite(
+            async () => {
+              const sid = resolveServerId(id);
+              if (!String(sid).startsWith('tmp_')) await apiCall('deleteFixedCost', { id: sid });
+            },
+            () => {
+              state.data.fixedCosts = snapshot;
+            }
+          );
+        }
+      });
+    }
+    if ($('deferredForecastRange')) {
+      $('deferredForecastRange').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-fc-months]');
+        if (!btn) return;
+        state.deferred.forecastMonths = Number(btn.dataset.fcMonths) || 6;
+        renderDeferredForecastCard();
+      });
+    }
+
+    // ---- Goals Tab (Hũ tiết kiệm & Mượn nợ có kỳ hạn) Events ----
+    if ($('goalsSubTabSwitch')) {
+      $('goalsSubTabSwitch').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-goals-view]');
+        if (!btn) return;
+        state.goals.view = btn.dataset.goalsView === 'loans' ? 'loans' : 'jars';
+        renderGoals();
+      });
+    }
+    if ($('btnAddJar')) {
+      $('btnAddJar').addEventListener('click', () => openJarModal(null));
+    }
+    if ($('jarsList')) {
+      $('jarsList').addEventListener('click', async (e) => {
+        const dep = e.target.closest('[data-jar-deposit]');
+        if (dep) {
+          const jid = dep.dataset.jarDeposit;
+          const jrid = resolveServerId(jid);
+          const j = getJars().find((x) => x.id === jid || x.id === jrid);
+          if (j) openJarMoveModal(j, 'deposit');
+          return;
+        }
+        const wd = e.target.closest('[data-jar-withdraw]');
+        if (wd) {
+          const jid = wd.dataset.jarWithdraw;
+          const jrid = resolveServerId(jid);
+          const j = getJars().find((x) => x.id === jid || x.id === jrid);
+          if (j) openJarMoveModal(j, 'withdraw');
+          return;
+        }
+        const ed = e.target.closest('[data-edit-jar]');
+        if (ed) {
+          const jid = ed.dataset.editJar;
+          const jrid = resolveServerId(jid);
+          const j = getJars().find((x) => x.id === jid || x.id === jrid);
+          if (j) openJarModal(j);
+          return;
+        }
+        const del = e.target.closest('[data-del-jar]');
+        if (del) {
+          const id = del.dataset.delJar;
+          const rid = resolveServerId(id);
+          const ok = await showConfirmModal({
+            title: 'Xóa hũ tiết kiệm?',
+            message: 'Hũ tiết kiệm này sẽ bị xóa khỏi danh sách (không xóa các giao dịch tiền mặt cũ).',
+            confirmText: 'Xóa',
+            danger: true
+          });
+          if (!ok) return;
+          const snapshot = getJars().slice();
+          state.data.jars = snapshot.filter((x) => x.id !== id && x.id !== rid);
+          saveCachedData();
+          renderGoals();
+          enqueueBackgroundWrite(
+            async () => {
+              const sid = resolveServerId(id);
+              if (!String(sid).startsWith('tmp_')) await apiCall('deleteJar', { id: sid });
+            },
+            () => {
+              state.data.jars = snapshot;
+            }
+          );
+        }
+      });
+    }
+    if ($('btnAddLoan')) {
+      $('btnAddLoan').addEventListener('click', () => openLoanModal(null));
+    }
+    if ($('loansDirFilter')) {
+      $('loansDirFilter').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-loan-dir]');
+        if (!btn) return;
+        state.goals.loanDir = btn.dataset.loanDir || 'all';
+        renderLoans();
+      });
+    }
+    if ($('loansList')) {
+      $('loansList').addEventListener('click', async (e) => {
+        const pay = e.target.closest('[data-loan-pay]');
+        if (pay) {
+          await handlePayLoanTerm(pay.dataset.loanPay, false);
+          return;
+        }
+        const settle = e.target.closest('[data-loan-settle]');
+        if (settle) {
+          await handlePayLoanTerm(settle.dataset.loanSettle, true);
+          return;
+        }
+        const ed = e.target.closest('[data-edit-loan]');
+        if (ed) {
+          const lid = ed.dataset.editLoan;
+          const lrid = resolveServerId(lid);
+          const l = getLoans().find((x) => x.id === lid || x.id === lrid);
+          if (l) openLoanModal(l);
+          return;
+        }
+        const del = e.target.closest('[data-del-loan]');
+        if (del) {
+          const id = del.dataset.delLoan;
+          const rid = resolveServerId(id);
+          const ok = await showConfirmModal({
+            title: 'Xóa khoản nợ có kỳ hạn?',
+            message: 'Khoản nợ này sẽ được gỡ khỏi danh sách và lịch dự báo.',
+            confirmText: 'Xóa',
+            danger: true
+          });
+          if (!ok) return;
+          const snapshot = getLoans().slice();
+          state.data.loans = snapshot.filter((x) => x.id !== id && x.id !== rid);
+          saveCachedData();
+          renderAll();
+          enqueueBackgroundWrite(
+            async () => {
+              const sid = resolveServerId(id);
+              if (!String(sid).startsWith('tmp_')) await apiCall('deleteLoan', { id: sid });
+            },
+            () => {
+              state.data.loans = snapshot;
+            }
+          );
+        }
       });
     }
 

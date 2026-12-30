@@ -2339,8 +2339,8 @@ button {
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(5, 1fr);
+  padding: 6px 4px calc(8px + env(safe-area-inset-bottom));
   z-index: 30;
 }
 
@@ -2354,8 +2354,9 @@ button {
   gap: 3px;
   padding: 4px 2px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .nav-item.active {
@@ -3069,7 +3070,7 @@ button {
 /* Toast Notifications */
 .toast-container {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 64px);
+  bottom: calc(env(safe-area-inset-bottom) + 74px);
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 28px);
@@ -3089,7 +3090,7 @@ button {
   font-size: 13px;
   font-weight: 600;
   box-shadow: var(--shadow-md);
-  pointer-events: auto;
+  pointer-events: none;
   animation: toastIn 0.2s ease;
 }
 
@@ -4377,4 +4378,312 @@ input[type="month"].input::-webkit-date-and-time-value {
 :root[data-dark="true"] .cat-chip:not(.active) {
   color: #e2e8f0 !important;
   border-color: var(--border-strong);
+}
+
+
+/* ==================== KPI 2x2, PROJECTED EXPENSE, DAY/MONTH TX & HŨ / NỢ ==================== */
+.kpi-grid-2x2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kpi-card.kpi-projected .kpi-val {
+  color: var(--bill);
+}
+
+.kpi-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.burn-grid-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tx-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tx-day-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tx-date-inline {
+  flex: 1;
+  min-width: 0;
+}
+
+.tx-today-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+/* Goals (Hũ & Nợ) Tab */
+.goals-switch-card {
+  padding: 6px;
+}
+
+.goals-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.goals-switch-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 9px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.goals-switch-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.goals-hero {
+  gap: 10px;
+}
+
+.goals-hero-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.progress-track-light {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.goals-hero-btn {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+.goals-hero-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Jar Cards */
+.jar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-left: 4px solid var(--jar-color, var(--primary));
+}
+
+.jar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.jar-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.jar-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.jar-amounts {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jar-saved {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.jar-target {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.jar-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.jar-actions .btn-sm {
+  flex: 1;
+  min-width: 72px;
+}
+
+/* Term Loan Cards */
+.loan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.loan-card.is-borrow {
+  border-left: 4px solid var(--expense);
+}
+
+.loan-card.is-lend {
+  border-left: 4px solid var(--income);
+}
+
+.loan-card.is-settled {
+  opacity: 0.78;
+}
+
+.loan-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.loan-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.loan-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.loan-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.loan-stat {
+  background: var(--surface-subtle);
+  border-radius: 10px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.loan-stat span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.loan-stat strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.loan-sched-details summary {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary-text);
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.loan-sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.loan-sched-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+.loan-sched-row.is-paid {
+  opacity: 0.62;
+  text-decoration: line-through;
+}
+
+.loan-sched-row.is-next {
+  border: 1px solid var(--primary);
+  background: var(--accent-box-bg);
+}
+
+:root[data-dark="true"] .loan-sched-row.is-next {
+  background: rgba(15, 118, 110, 0.16);
+}
+
+/* Fixed Costs row toggle */
+.fc-toggle-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fc-toggle-btn.is-on {
+  background: var(--income-soft);
+  border-color: var(--income);
+  color: var(--income);
+}
+
+.manage-row.is-inactive {
+  opacity: 0.6;
+}
+
+.forecast-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.forecast-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.forecast-legend-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
 }

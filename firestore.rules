@@ -79,6 +79,46 @@ rules_version = '2';
 //   - active: bool (required)
 //   - color: string (required, <= 16 chars)
 //
+// Subcollection: /books/{bookId}/jars/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - name: string (required, 1..80 chars)
+//   - targetAmount: int (required, 0 .. 10^12)
+//   - currentAmount: int (required, 0 .. 10^12)
+//   - monthlyPlan: int (required, 0 .. 10^12)
+//   - targetDate: string (required, <= 16 chars)
+//   - owner: string (required, <= 80 chars)
+//   - color: string (required, <= 16 chars)
+//   - note: string (required, <= 300 chars)
+//   - createdAt: string (required, <= 32 chars)
+//
+// Subcollection: /books/{bookId}/loans/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - name: string (required, 1..80 chars)
+//   - direction: string (required, in ['borrow', 'lend'])
+//   - counterparty: string (required, <= 80 chars)
+//   - principal: int (required, 0 .. 10^12)
+//   - termMonths: int (required, 1 .. 120)
+//   - monthlyRate: number (required, 0 .. 1)
+//   - startMonth: string (required, <= 16 chars)
+//   - dueDay: int (required, 1 .. 31)
+//   - paidCount: int (required, 0 .. 120)
+//   - owner: string (required, <= 80 chars)
+//   - note: string (required, <= 300 chars)
+//   - createdAt: string (required, <= 32 chars)
+//
+// Subcollection: /books/{bookId}/fixedCosts/{docId}
+// Fields:
+//   - id: string (required, == docId, 1..80 chars)
+//   - name: string (required, 1..80 chars)
+//   - amount: int (required, 0 .. 10^12)
+//   - dueDay: int (required, 1 .. 31)
+//   - categoryId: string (required, <= 80 chars)
+//   - owner: string (required, <= 80 chars)
+//   - active: bool (required)
+//   - note: string (required, <= 300 chars)
+//
 // Collection: /invites/{code}
 // Document ID: invite code (6..12 chars)
 // Fields (no PII or financial data):
@@ -407,6 +447,169 @@ service cloud.firestore {
         && data.color.size() <= 16;
     }
 
+    function isValidJar(data, docId) {
+      return data.keys().hasOnly([
+          'id',
+          'name',
+          'targetAmount',
+          'currentAmount',
+          'monthlyPlan',
+          'targetDate',
+          'owner',
+          'color',
+          'note',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'targetAmount',
+          'currentAmount',
+          'monthlyPlan',
+          'targetDate',
+          'owner',
+          'color',
+          'note',
+          'createdAt'
+        ])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.targetAmount is int
+        && data.targetAmount >= 0
+        && data.targetAmount <= 1000000000000
+        && data.currentAmount is int
+        && data.currentAmount >= 0
+        && data.currentAmount <= 1000000000000
+        && data.monthlyPlan is int
+        && data.monthlyPlan >= 0
+        && data.monthlyPlan <= 1000000000000
+        && data.targetDate is string
+        && data.targetDate.size() <= 16
+        && data.owner is string
+        && data.owner.size() <= 80
+        && data.color is string
+        && data.color.size() <= 16
+        && data.note is string
+        && data.note.size() <= 300
+        && data.createdAt is string
+        && data.createdAt.size() <= 32;
+    }
+
+    function isValidLoan(data, docId) {
+      return data.keys().hasOnly([
+          'id',
+          'name',
+          'direction',
+          'counterparty',
+          'principal',
+          'termMonths',
+          'monthlyRate',
+          'startMonth',
+          'dueDay',
+          'paidCount',
+          'owner',
+          'note',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'direction',
+          'counterparty',
+          'principal',
+          'termMonths',
+          'monthlyRate',
+          'startMonth',
+          'dueDay',
+          'paidCount',
+          'owner',
+          'note',
+          'createdAt'
+        ])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.direction is string
+        && data.direction in ['borrow', 'lend']
+        && data.counterparty is string
+        && data.counterparty.size() <= 80
+        && data.principal is int
+        && data.principal >= 0
+        && data.principal <= 1000000000000
+        && data.termMonths is int
+        && data.termMonths >= 1
+        && data.termMonths <= 120
+        && data.monthlyRate is number
+        && data.monthlyRate >= 0
+        && data.monthlyRate <= 1
+        && data.startMonth is string
+        && data.startMonth.size() <= 16
+        && data.dueDay is int
+        && data.dueDay >= 1
+        && data.dueDay <= 31
+        && data.paidCount is int
+        && data.paidCount >= 0
+        && data.paidCount <= 120
+        && data.owner is string
+        && data.owner.size() <= 80
+        && data.note is string
+        && data.note.size() <= 300
+        && data.createdAt is string
+        && data.createdAt.size() <= 32;
+    }
+
+    function isValidFixedCost(data, docId) {
+      return data.keys().hasOnly([
+          'id',
+          'name',
+          'amount',
+          'dueDay',
+          'categoryId',
+          'owner',
+          'active',
+          'note'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'amount',
+          'dueDay',
+          'categoryId',
+          'owner',
+          'active',
+          'note'
+        ])
+        && data.id is string
+        && data.id == docId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.amount is int
+        && data.amount >= 0
+        && data.amount <= 1000000000000
+        && data.dueDay is int
+        && data.dueDay >= 1
+        && data.dueDay <= 31
+        && data.categoryId is string
+        && data.categoryId.size() <= 80
+        && data.owner is string
+        && data.owner.size() <= 80
+        && data.active is bool
+        && data.note is string
+        && data.note.size() <= 300;
+    }
+
     function isValidInvite(data) {
       return data.keys().hasOnly(['bookId', 'ownerUid', 'createdAt'])
         && data.keys().hasAll(['bookId', 'ownerUid', 'createdAt'])
@@ -557,6 +760,36 @@ service cloud.firestore {
           && isValidMember(request.resource.data, docId);
         allow update: if isBookMember(bookId)
           && isValidMember(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
+      }
+
+      match /jars/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidJar(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidJar(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
+      }
+
+      match /loans/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidLoan(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidLoan(request.resource.data, docId)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if isBookMember(bookId);
+      }
+
+      match /fixedCosts/{docId} {
+        allow read: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidFixedCost(request.resource.data, docId);
+        allow update: if isBookMember(bookId)
+          && isValidFixedCost(request.resource.data, docId)
           && request.resource.data.id == resource.data.id;
         allow delete: if isBookMember(bookId);
       }

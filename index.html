@@ -401,19 +401,26 @@
           <!-- Smart Spending / Cashflow Alerts (shown only when triggered) -->
           <div id="ovSmartAlerts" class="smart-alerts-stack hidden"></div>
 
-          <!-- Monthly Income / Expense / Net -->
-          <div class="kpi-grid">
+          <!-- Monthly Income / Actual Expense / Projected Expense / Net -->
+          <div class="kpi-grid kpi-grid-2x2">
             <div class="card kpi-card kpi-income">
               <span class="kpi-label">Tổng thu</span>
               <strong class="kpi-val" id="ovMonthIncome">0 ₫</strong>
             </div>
             <div class="card kpi-card kpi-expense">
-              <span class="kpi-label">Tổng chi</span>
+              <span class="kpi-label">Thực chi</span>
               <strong class="kpi-val" id="ovMonthExpense">0 ₫</strong>
-              <span class="kpi-label" id="ovMonthExpenseSub"></span>
+            </div>
+            <div class="card kpi-card kpi-projected">
+              <span class="kpi-label label-with-tip">
+                <span>Dự chi</span>
+                <button type="button" class="info-tip-btn" data-info-tip="projected_expense" aria-label="Giải thích dự chi">!</button>
+              </span>
+              <strong class="kpi-val" id="ovMonthProjected">0 ₫</strong>
+              <span class="kpi-sub" id="ovMonthProjectedSub"></span>
             </div>
             <div class="card kpi-card kpi-net">
-              <span class="kpi-label">Chênh lệch</span>
+              <span class="kpi-label">Thực còn lại</span>
               <strong class="kpi-val" id="ovMonthNet">0 ₫</strong>
             </div>
           </div>
@@ -625,11 +632,23 @@
             </div>
           </div>
 
-          <!-- Monthly Transactions -->
+          <!-- Transactions (Day default / Month toggle) -->
           <div class="card stack-sm">
             <div class="section-header">
-              <h2 class="section-title">Giao dịch trong tháng</h2>
-              <span class="section-sub" id="ovTxCount">0 mục</span>
+              <div class="tx-head-left">
+                <h2 class="section-title">Giao dịch</h2>
+                <span class="section-sub" id="ovTxCount">0 mục</span>
+              </div>
+              <div class="mini-segment" id="ovTxModeSwitch" role="tablist" aria-label="Chế độ xem giao dịch">
+                <button type="button" class="mini-seg-btn active" data-tx-mode="day">Ngày</button>
+                <button type="button" class="mini-seg-btn" data-tx-mode="month">Tháng</button>
+              </div>
+            </div>
+            <div class="tx-day-bar" id="ovTxDayBar">
+              <button type="button" class="icon-btn-sm" id="btnPrevTxDay" aria-label="Ngày trước">‹</button>
+              <input type="date" id="ovTxDatePicker" class="input input-sm tx-date-inline" aria-label="Chọn ngày xem giao dịch">
+              <button type="button" class="icon-btn-sm" id="btnNextTxDay" aria-label="Ngày sau">›</button>
+              <button type="button" class="btn-link tx-today-btn hidden" id="btnJumpTxToday">Hôm nay</button>
             </div>
             <div class="filter-pills" id="ovTypeFilter">
               <button type="button" class="filter-pill active" data-filter="all">Tất cả</button>
@@ -648,6 +667,40 @@
         <div class="stack-md">
           <!-- Channel Debt Summary Cards -->
           <div id="deferredChannelCards" class="stack-sm"></div>
+
+          <!-- Monthly Fixed Costs (Recurring every month) -->
+          <div class="card stack-sm" id="fixedCostsCard">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title label-with-tip">
+                  <span>Chi phí cố định</span>
+                  <button type="button" class="info-tip-btn" data-info-tip="fixed_costs_list" aria-label="Giải thích chi phí cố định">!</button>
+                </h2>
+                <span class="section-sub" id="fixedCostsTotalSub">0 ₫ / tháng</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" id="btnAddFixedCost">+ Thêm</button>
+            </div>
+            <div id="fixedCostsList" class="manage-list"></div>
+          </div>
+
+          <!-- Future Cashflow Forecast Chart (Projected Income vs Projected Expense & Cumulative Net) -->
+          <div class="card stack-sm" id="deferredForecastCard">
+            <div class="section-header">
+              <h2 class="section-title label-with-tip">
+                <span>Dự thu &amp; Dự chi</span>
+                <button type="button" class="info-tip-btn" data-info-tip="future_cashflow" aria-label="Giải thích biểu đồ tương lai">!</button>
+              </h2>
+              <div class="mini-segment" id="deferredForecastRange" role="tablist" aria-label="Số tháng dự báo">
+                <button type="button" class="mini-seg-btn" data-fc-months="3">3T</button>
+                <button type="button" class="mini-seg-btn active" data-fc-months="6">6T</button>
+                <button type="button" class="mini-seg-btn" data-fc-months="12">12T</button>
+              </div>
+            </div>
+            <div id="defForecastVerdict" class="forecast-verdict"></div>
+            <div id="defForecastKpis" class="burn-grid burn-grid-2x2"></div>
+            <div id="defForecastChartWrap" class="chart-wrap"></div>
+            <div id="defForecastTable" class="forecast-table"></div>
+          </div>
 
           <!-- Selectable Billing Schedule (3T / 6T / 12T) -->
           <div class="card stack-sm">
@@ -719,7 +772,81 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 4: SETTING ==================== -->
+      <!-- ==================== TAB 4: HŨ & NỢ ==================== -->
+      <section class="tab-panel" id="tab-goals" data-tab="goals" aria-label="Hũ tiết kiệm và Mượn nợ">
+        <div class="stack-md">
+          <!-- Sub-tab Switcher -->
+          <div class="card goals-switch-card">
+            <div class="goals-switch" id="goalsSubTabSwitch" role="tablist">
+              <button type="button" class="goals-switch-btn active" data-goals-view="jars">Hũ tiết kiệm</button>
+              <button type="button" class="goals-switch-btn" data-goals-view="loans">Mượn nợ kỳ hạn</button>
+            </div>
+          </div>
+
+          <!-- Sub-panel 1: Savings Jars -->
+          <div id="goalsJarsPanel" class="stack-md">
+            <div class="card balance-hero goals-hero">
+              <div class="balance-hero-top">
+                <span class="balance-caption label-with-tip">
+                  <span>Tổng đã tiết kiệm</span>
+                  <button type="button" class="info-tip-btn info-tip-light" data-info-tip="savings_jar" aria-label="Giải thích hũ tiết kiệm">!</button>
+                </span>
+                <strong class="balance-total" id="jarsTotalSaved">0 ₫</strong>
+              </div>
+              <div class="goals-hero-progress">
+                <div class="breakdown-top" style="color:rgba(255,255,255,0.9)">
+                  <span id="jarsTotalTargetLabel">Mục tiêu: 0 ₫</span>
+                  <strong id="jarsTotalPctLabel">0%</strong>
+                </div>
+                <div class="progress-track progress-track-light">
+                  <div class="progress-fill" id="jarsTotalBar" style="width:0%;background:#fde047"></div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm goals-hero-btn" id="btnAddJar">+ Tạo hũ tiết kiệm</button>
+            </div>
+            <div id="jarsList" class="stack-sm"></div>
+          </div>
+
+          <!-- Sub-panel 2: Term Loans (Borrow / Lend) -->
+          <div id="goalsLoansPanel" class="stack-md hidden">
+            <div class="kpi-grid kpi-grid-2x2">
+              <div class="card kpi-card kpi-expense">
+                <span class="kpi-label">Đang mượn</span>
+                <strong class="kpi-val" id="loansBorrowTotal">0 ₫</strong>
+              </div>
+              <div class="card kpi-card kpi-income">
+                <span class="kpi-label">Cho mượn</span>
+                <strong class="kpi-val" id="loansLendTotal">0 ₫</strong>
+              </div>
+              <div class="card kpi-card kpi-projected">
+                <span class="kpi-label">Trả tháng này</span>
+                <strong class="kpi-val" id="loansBorrowMonth">0 ₫</strong>
+              </div>
+              <div class="card kpi-card kpi-net">
+                <span class="kpi-label">Thu tháng này</span>
+                <strong class="kpi-val" id="loansLendMonth">0 ₫</strong>
+              </div>
+            </div>
+            <div class="card stack-sm">
+              <div class="section-header">
+                <h2 class="section-title label-with-tip">
+                  <span>Khoản nợ có kỳ hạn</span>
+                  <button type="button" class="info-tip-btn" data-info-tip="term_loan" aria-label="Giải thích mượn nợ có kỳ hạn">!</button>
+                </h2>
+                <button type="button" class="btn btn-sm btn-primary" id="btnAddLoan">+ Thêm</button>
+              </div>
+              <div class="filter-pills" id="loansDirFilter">
+                <button type="button" class="filter-pill active" data-loan-dir="all">Tất cả</button>
+                <button type="button" class="filter-pill" data-loan-dir="borrow">Mượn nợ</button>
+                <button type="button" class="filter-pill" data-loan-dir="lend">Cho mượn</button>
+              </div>
+            </div>
+            <div id="loansList" class="stack-sm"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: SETTING ==================== -->
       <section class="tab-panel" id="tab-settings" data-tab="settings" aria-label="Cài đặt">
         <div class="stack-md">
           <!-- Theme Color (Per-Device, Collapsed by Default) -->
@@ -912,6 +1039,14 @@
           <path d="M2 10h20"></path>
         </svg>
         <span>Trả sau</span>
+      </button>
+      <button type="button" class="nav-item" data-target="goals">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z"></path>
+          <path d="M2 9v1c0 1.1.9 2 2 2h1"></path>
+          <path d="M16 11h.01"></path>
+        </svg>
+        <span>Hũ &amp; Nợ</span>
       </button>
       <button type="button" class="nav-item" data-target="settings">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

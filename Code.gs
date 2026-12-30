@@ -45,6 +45,9 @@ var SHEET_SCHEMAS = {
   ],
   PaymentMethods: ['id', 'label', 'channelId', 'installments', 'rateMode', 'customRate'],
   Members: ['id', 'name', 'initBalance', 'active', 'color'],
+  Jars: ['id', 'name', 'targetAmount', 'currentAmount', 'monthlyPlan', 'targetDate', 'owner', 'color', 'note', 'createdAt'],
+  Loans: ['id', 'name', 'direction', 'counterparty', 'principal', 'termMonths', 'monthlyRate', 'startMonth', 'dueDay', 'paidCount', 'owner', 'note', 'createdAt'],
+  FixedCosts: ['id', 'name', 'amount', 'dueDay', 'categoryId', 'owner', 'active', 'note'],
   Config: ['key', 'value']
 };
 
@@ -68,6 +71,9 @@ var TEXT_COLUMNS = {
   Channels: { id: true, name: true, kind: true, owner: true },
   PaymentMethods: { id: true, label: true, channelId: true, rateMode: true },
   Members: { id: true, name: true, color: true },
+  Jars: { id: true, name: true, targetDate: true, owner: true, color: true, note: true, createdAt: true },
+  Loans: { id: true, name: true, direction: true, counterparty: true, startMonth: true, owner: true, note: true, createdAt: true },
+  FixedCosts: { id: true, name: true, categoryId: true, owner: true, note: true },
   Config: { key: true, value: true }
 };
 
@@ -296,6 +302,30 @@ function doPost(e) {
         return withLock_(function () {
           return handleSaveConfig_(payload);
         });
+      case 'saveJar':
+        return withLock_(function () {
+          return handleSaveJar_(payload);
+        });
+      case 'deleteJar':
+        return withLock_(function () {
+          return handleDeleteJar_(payload);
+        });
+      case 'saveLoan':
+        return withLock_(function () {
+          return handleSaveLoan_(payload);
+        });
+      case 'deleteLoan':
+        return withLock_(function () {
+          return handleDeleteLoan_(payload);
+        });
+      case 'saveFixedCost':
+        return withLock_(function () {
+          return handleSaveFixedCost_(payload);
+        });
+      case 'deleteFixedCost':
+        return withLock_(function () {
+          return handleDeleteFixedCost_(payload);
+        });
       default:
         return jsonResponse_(false, null, 'Action khong duoc ho tro: ' + action);
     }
@@ -391,6 +421,9 @@ function ensureSheets_() {
   ]);
 
   ensureSheetWithHeaders_(ss, 'Members', SHEET_SCHEMAS.Members, []);
+  ensureSheetWithHeaders_(ss, 'Jars', SHEET_SCHEMAS.Jars, []);
+  ensureSheetWithHeaders_(ss, 'Loans', SHEET_SCHEMAS.Loans, []);
+  ensureSheetWithHeaders_(ss, 'FixedCosts', SHEET_SCHEMAS.FixedCosts, []);
 
   ensureSheetWithHeaders_(ss, 'Config', SHEET_SCHEMAS.Config, [
     ['initBalanceHusband', '0'],
@@ -536,6 +569,34 @@ function normalizeReadValue_(sheetName, key, val, tz) {
     return val == null ? '' : String(val);
   }
 
+  if (sheetName === 'Jars') {
+    if (key === 'targetAmount' || key === 'currentAmount' || key === 'monthlyPlan') {
+      return Math.round(Number(val) || 0);
+    }
+    return val == null ? '' : String(val);
+  }
+
+  if (sheetName === 'Loans') {
+    if (key === 'principal' || key === 'termMonths' || key === 'dueDay' || key === 'paidCount') {
+      return Math.round(Number(val) || 0);
+    }
+    if (key === 'monthlyRate') {
+      return Number(val) || 0;
+    }
+    return val == null ? '' : String(val);
+  }
+
+  if (sheetName === 'FixedCosts') {
+    if (key === 'amount' || key === 'dueDay') {
+      return Math.round(Number(val) || 0);
+    }
+    if (key === 'active') {
+      if (typeof val === 'boolean') return val;
+      return String(val).toLowerCase() !== 'false' && String(val) !== '0';
+    }
+    return val == null ? '' : String(val);
+  }
+
   return val == null ? '' : String(val);
 }
 
@@ -631,6 +692,9 @@ function buildBootstrapResponse_(ss) {
       channels: readSheetObjects_(ss, 'Channels'),
       paymentMethods: readSheetObjects_(ss, 'PaymentMethods'),
       members: readSheetObjects_(ss, 'Members'),
+      jars: readSheetObjects_(ss, 'Jars'),
+      loans: readSheetObjects_(ss, 'Loans'),
+      fixedCosts: readSheetObjects_(ss, 'FixedCosts'),
       config: readConfigMap_(ss),
       serverTime: formatNowIso_()
     },
@@ -1177,6 +1241,123 @@ function handleSaveConfig_(payload) {
   writeRowsSafe_(sheet, 'Config', 2, SHEET_SCHEMAS.Config, rows);
 
   return jsonResponse_(true, { config: cfg }, null);
+}
+
+function handleSaveJar_(payload) {
+  var ss = ensureSheets_();
+  var sheet = ss.getSheetByName('Jars');
+  var name = String(payload.name || '').trim().slice(0, 80);
+  if (!name) throw new Error('Ten hu tiet kiem khong duoc de trong.');
+
+  var id = payload.id ? String(payload.id).trim() : generateId_('jar');
+  var rowIndex = findRowIndexById_(sheet, id);
+  var nowStr = formatNowIso_();
+  var colorVal = String(payload.color || '#0f766e').trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(colorVal)) colorVal = '#0f766e';
+
+  var record = {
+    id: id,
+    name: name,
+    targetAmount: Math.max(0, Math.round(Number(payload.targetAmount) || 0)),
+    currentAmount: Math.max(0, Math.round(Number(payload.currentAmount) || 0)),
+    monthlyPlan: Math.max(0, Math.round(Number(payload.monthlyPlan) || 0)),
+    targetDate: String(payload.targetDate || '').trim().slice(0, 16),
+    owner: String(payload.owner || 'shared').trim().slice(0, 80),
+    color: colorVal.toLowerCase(),
+    note: String(payload.note || '').trim().slice(0, 300),
+    createdAt: String(payload.createdAt || nowStr).slice(0, 32)
+  };
+
+  var targetRow = rowIndex !== -1 ? rowIndex : sheet.getLastRow() + 1;
+  writeRowsSafe_(sheet, 'Jars', targetRow, SHEET_SCHEMAS.Jars, [objectToRow_('Jars', record)]);
+  return jsonResponse_(true, { jar: record }, null);
+}
+
+function handleDeleteJar_(payload) {
+  var ss = ensureSheets_();
+  var id = String(payload.id || '').trim();
+  if (!id) throw new Error('Thieu id hu tiet kiem.');
+  var sheet = ss.getSheetByName('Jars');
+  var rowIndex = findRowIndexById_(sheet, id);
+  if (rowIndex !== -1) sheet.deleteRow(rowIndex);
+  return jsonResponse_(true, { id: id }, null);
+}
+
+function handleSaveLoan_(payload) {
+  var ss = ensureSheets_();
+  var sheet = ss.getSheetByName('Loans');
+  var name = String(payload.name || '').trim().slice(0, 80);
+  if (!name) throw new Error('Ten khoan no khong duoc de trong.');
+
+  var id = payload.id ? String(payload.id).trim() : generateId_('loan');
+  var rowIndex = findRowIndexById_(sheet, id);
+  var nowStr = formatNowIso_();
+  var termMonths = Math.max(1, Math.min(120, Math.round(Number(payload.termMonths) || 1)));
+
+  var record = {
+    id: id,
+    name: name,
+    direction: payload.direction === 'lend' ? 'lend' : 'borrow',
+    counterparty: String(payload.counterparty || '').trim().slice(0, 80),
+    principal: Math.max(0, Math.round(Number(payload.principal) || 0)),
+    termMonths: termMonths,
+    monthlyRate: Math.max(0, Math.min(1, Number(payload.monthlyRate) || 0)),
+    startMonth: String(payload.startMonth || nowStr.slice(0, 7)).trim().slice(0, 16),
+    dueDay: Math.max(1, Math.min(31, Math.round(Number(payload.dueDay) || 15))),
+    paidCount: Math.max(0, Math.min(termMonths, Math.round(Number(payload.paidCount) || 0))),
+    owner: String(payload.owner || 'shared').trim().slice(0, 80),
+    note: String(payload.note || '').trim().slice(0, 300),
+    createdAt: String(payload.createdAt || nowStr).slice(0, 32)
+  };
+
+  var targetRow = rowIndex !== -1 ? rowIndex : sheet.getLastRow() + 1;
+  writeRowsSafe_(sheet, 'Loans', targetRow, SHEET_SCHEMAS.Loans, [objectToRow_('Loans', record)]);
+  return jsonResponse_(true, { loan: record }, null);
+}
+
+function handleDeleteLoan_(payload) {
+  var ss = ensureSheets_();
+  var id = String(payload.id || '').trim();
+  if (!id) throw new Error('Thieu id khoan no.');
+  var sheet = ss.getSheetByName('Loans');
+  var rowIndex = findRowIndexById_(sheet, id);
+  if (rowIndex !== -1) sheet.deleteRow(rowIndex);
+  return jsonResponse_(true, { id: id }, null);
+}
+
+function handleSaveFixedCost_(payload) {
+  var ss = ensureSheets_();
+  var sheet = ss.getSheetByName('FixedCosts');
+  var name = String(payload.name || '').trim().slice(0, 80);
+  if (!name) throw new Error('Ten chi phi co dinh khong duoc de trong.');
+
+  var id = payload.id ? String(payload.id).trim() : generateId_('fc');
+  var rowIndex = findRowIndexById_(sheet, id);
+
+  var record = {
+    id: id,
+    name: name,
+    amount: Math.max(0, Math.round(Number(payload.amount) || 0)),
+    dueDay: Math.max(1, Math.min(31, Math.round(Number(payload.dueDay) || 1))),
+    categoryId: String(payload.categoryId || '').trim().slice(0, 80),
+    owner: String(payload.owner || 'shared').trim().slice(0, 80),
+    active: payload.active === undefined ? true : Boolean(payload.active),
+    note: String(payload.note || '').trim().slice(0, 300)
+  };
+
+  var targetRow = rowIndex !== -1 ? rowIndex : sheet.getLastRow() + 1;
+  writeRowsSafe_(sheet, 'FixedCosts', targetRow, SHEET_SCHEMAS.FixedCosts, [objectToRow_('FixedCosts', record)]);
+  return jsonResponse_(true, { fixedCost: record }, null);
+}
+
+function handleDeleteFixedCost_(payload) {
+  var ss = ensureSheets_();
+  var id = String(payload.id || '').trim();
+  if (!id) throw new Error('Thieu id chi phi co dinh.');
+  var sheet = ss.getSheetByName('FixedCosts');
+  var rowIndex = findRowIndexById_(sheet, id);
+  if (rowIndex !== -1) sheet.deleteRow(rowIndex);
+  return jsonResponse_(true, { id: id }, null);
 }
 
 function generateId_(prefix) {

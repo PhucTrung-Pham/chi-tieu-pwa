@@ -487,6 +487,9 @@ export async function subscribeRealtime(onSnapshotUpdate) {
     channels: [],
     paymentMethods: [],
     members: [],
+    jars: [],
+    loans: [],
+    fixedCosts: [],
     config: {
       initBalanceHusband: 0,
       initBalanceWife: 0,
@@ -501,7 +504,7 @@ export async function subscribeRealtime(onSnapshotUpdate) {
   let readyCount = 0;
   let timer = null;
   const scheduleEmit = () => {
-    if (readyCount < 6) return;
+    if (readyCount < 9) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       onSnapshotUpdate({
@@ -510,6 +513,9 @@ export async function subscribeRealtime(onSnapshotUpdate) {
         channels: live.channels.slice(),
         paymentMethods: live.paymentMethods.slice(),
         members: live.members.slice(),
+        jars: live.jars.slice(),
+        loans: live.loans.slice(),
+        fixedCosts: live.fixedCosts.slice(),
         config: { ...live.config }
       });
     }, 60);
@@ -538,7 +544,7 @@ export async function subscribeRealtime(onSnapshotUpdate) {
     )
   );
 
-  const subCols = ['transactions', 'categories', 'channels', 'paymentMethods', 'members'];
+  const subCols = ['transactions', 'categories', 'channels', 'paymentMethods', 'members', 'jars', 'loans', 'fixedCosts'];
   for (const colName of subCols) {
     let colReady = false;
     realtimeUnsubs.push(
@@ -553,7 +559,12 @@ export async function subscribeRealtime(onSnapshotUpdate) {
           scheduleEmit();
         },
         () => {
-          // Ignore transient permission errors during sign-out / lock / book switch
+          // Graceful fallback if new rules haven't propagated yet
+          if (!colReady) {
+            colReady = true;
+            readyCount++;
+          }
+          scheduleEmit();
         }
       )
     );
@@ -575,14 +586,19 @@ export async function dispatchAction(action, payload) {
   const nowStr = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 
   if (action === 'bootstrap') {
-    const [bookSnap, transactions, categories, channels, paymentMethods, members] = await Promise.all([
-      s.getDoc(s.doc(db, 'books', activeBookId)),
-      readSubcollection('transactions'),
-      readSubcollection('categories'),
-      readSubcollection('channels'),
-      readSubcollection('paymentMethods'),
-      readSubcollection('members')
-    ]);
+    const safeRead = (col) => readSubcollection(col).catch(() => []);
+    const [bookSnap, transactions, categories, channels, paymentMethods, members, jars, loans, fixedCosts] =
+      await Promise.all([
+        s.getDoc(s.doc(db, 'books', activeBookId)),
+        readSubcollection('transactions'),
+        readSubcollection('categories'),
+        readSubcollection('channels'),
+        readSubcollection('paymentMethods'),
+        readSubcollection('members'),
+        safeRead('jars'),
+        safeRead('loans'),
+        safeRead('fixedCosts')
+      ]);
     const bookData = bookSnap.exists() ? bookSnap.data() : {};
     activeInviteCode = bookData.inviteCode || activeInviteCode;
     activeOwnerUid = bookData.ownerUid || activeOwnerUid;
@@ -592,6 +608,9 @@ export async function dispatchAction(action, payload) {
       channels,
       paymentMethods,
       members,
+      jars,
+      loans,
+      fixedCosts,
       config: bookData.config || {
         initBalanceHusband: 0,
         initBalanceWife: 0,
@@ -743,6 +762,77 @@ export async function dispatchAction(action, payload) {
 
   if (action === 'deletePaymentMethod') {
     await s.deleteDoc(s.doc(db, 'books', activeBookId, 'paymentMethods', String(p.id)));
+    return { id: String(p.id) };
+  }
+
+  if (action === 'saveJar') {
+    const id = p.id ? String(p.id) : genId('jar');
+    const record = {
+      id,
+      name: String(p.name || '').trim().slice(0, 80),
+      targetAmount: Math.max(0, Math.round(Number(p.targetAmount) || 0)),
+      currentAmount: Math.max(0, Math.round(Number(p.currentAmount) || 0)),
+      monthlyPlan: Math.max(0, Math.round(Number(p.monthlyPlan) || 0)),
+      targetDate: String(p.targetDate || '').trim().slice(0, 16),
+      owner: String(p.owner || 'shared').trim().slice(0, 80),
+      color: /^#[0-9a-fA-F]{6}$/.test(String(p.color || '')) ? String(p.color).toLowerCase() : '#0f766e',
+      note: String(p.note || '').trim().slice(0, 300),
+      createdAt: String(p.createdAt || nowStr).slice(0, 32)
+    };
+    await s.setDoc(s.doc(db, 'books', activeBookId, 'jars', id), record);
+    return { jar: record };
+  }
+
+  if (action === 'deleteJar') {
+    await s.deleteDoc(s.doc(db, 'books', activeBookId, 'jars', String(p.id)));
+    return { id: String(p.id) };
+  }
+
+  if (action === 'saveLoan') {
+    const id = p.id ? String(p.id) : genId('loan');
+    const termMonths = Math.max(1, Math.min(120, Math.round(Number(p.termMonths) || 1)));
+    const record = {
+      id,
+      name: String(p.name || '').trim().slice(0, 80),
+      direction: p.direction === 'lend' ? 'lend' : 'borrow',
+      counterparty: String(p.counterparty || '').trim().slice(0, 80),
+      principal: Math.max(0, Math.round(Number(p.principal) || 0)),
+      termMonths,
+      monthlyRate: Math.max(0, Math.min(1, Number(p.monthlyRate) || 0)),
+      startMonth: String(p.startMonth || nowStr.slice(0, 7)).trim().slice(0, 16),
+      dueDay: Math.max(1, Math.min(31, Math.round(Number(p.dueDay) || 15))),
+      paidCount: Math.max(0, Math.min(termMonths, Math.round(Number(p.paidCount) || 0))),
+      owner: String(p.owner || 'shared').trim().slice(0, 80),
+      note: String(p.note || '').trim().slice(0, 300),
+      createdAt: String(p.createdAt || nowStr).slice(0, 32)
+    };
+    await s.setDoc(s.doc(db, 'books', activeBookId, 'loans', id), record);
+    return { loan: record };
+  }
+
+  if (action === 'deleteLoan') {
+    await s.deleteDoc(s.doc(db, 'books', activeBookId, 'loans', String(p.id)));
+    return { id: String(p.id) };
+  }
+
+  if (action === 'saveFixedCost') {
+    const id = p.id ? String(p.id) : genId('fc');
+    const record = {
+      id,
+      name: String(p.name || '').trim().slice(0, 80),
+      amount: Math.max(0, Math.round(Number(p.amount) || 0)),
+      dueDay: Math.max(1, Math.min(31, Math.round(Number(p.dueDay) || 1))),
+      categoryId: String(p.categoryId || '').trim().slice(0, 80),
+      owner: String(p.owner || 'shared').trim().slice(0, 80),
+      active: p.active === undefined ? true : Boolean(p.active),
+      note: String(p.note || '').trim().slice(0, 300)
+    };
+    await s.setDoc(s.doc(db, 'books', activeBookId, 'fixedCosts', id), record);
+    return { fixedCost: record };
+  }
+
+  if (action === 'deleteFixedCost') {
+    await s.deleteDoc(s.doc(db, 'books', activeBookId, 'fixedCosts', String(p.id)));
     return { id: String(p.id) };
   }
 
