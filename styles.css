@@ -32,6 +32,8 @@
   --radius-lg: 18px;
   --radius-md: 12px;
   --radius-sm: 8px;
+  --list-max-h: 250px;
+  --list-max-h-lg: 340px;
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-md: 0 10px 25px rgba(15, 23, 42, 0.1);
   --nav-height: 64px;
@@ -2283,9 +2285,9 @@ button {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 250px;
+  max-height: var(--list-max-h);
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 3px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -4686,4 +4688,123 @@ input[type="month"].input::-webkit-date-and-time-value {
   height: 9px;
   border-radius: 2px;
   display: inline-block;
+}
+
+/* ==================== STANDARD BOUNDED SCROLL CONTAINERS ==================== */
+.breakdown-list,
+.top-exp-list,
+.forecast-table,
+.selected-day-items,
+.smart-alerts-stack,
+.calc-result,
+.impact-box,
+#ovPaymentMixWrap {
+  max-height: var(--list-max-h);
+  overflow-y: auto;
+  padding: 2px 4px 3px 1px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.tx-list,
+.schedule-list,
+#deferredChannelCards,
+#ovYearWrap,
+#jarsList,
+#loansList {
+  max-height: var(--list-max-h-lg);
+  overflow-y: auto;
+  padding: 2px 4px 4px 1px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.manage-list,
+.loan-sched-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.loan-sched-list {
+  max-height: 220px;
+  padding-right: 3px;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Subtle slim scrollbars on WebKit browsers */
+.manage-list::-webkit-scrollbar,
+.breakdown-list::-webkit-scrollbar,
+.top-exp-list::-webkit-scrollbar,
+.forecast-table::-webkit-scrollbar,
+.selected-day-items::-webkit-scrollbar,
+.smart-alerts-stack::-webkit-scrollbar,
+.calc-result::-webkit-scrollbar,
+.impact-box::-webkit-scrollbar,
+.loan-sched-list::-webkit-scrollbar,
+.tx-list::-webkit-scrollbar,
+.schedule-list::-webkit-scrollbar,
+#ovPaymentMixWrap::-webkit-scrollbar,
+#ovYearWrap::-webkit-scrollbar,
+#deferredChannelCards::-webkit-scrollbar,
+#jarsList::-webkit-scrollbar,
+#loansList::-webkit-scrollbar {
+  width: 4px;
+}
+
+.manage-list::-webkit-scrollbar-track,
+.breakdown-list::-webkit-scrollbar-track,
+.top-exp-list::-webkit-scrollbar-track,
+.forecast-table::-webkit-scrollbar-track,
+.selected-day-items::-webkit-scrollbar-track,
+.smart-alerts-stack::-webkit-scrollbar-track,
+.calc-result::-webkit-scrollbar-track,
+.impact-box::-webkit-scrollbar-track,
+.loan-sched-list::-webkit-scrollbar-track,
+.tx-list::-webkit-scrollbar-track,
+.schedule-list::-webkit-scrollbar-track,
+#ovPaymentMixWrap::-webkit-scrollbar-track,
+#ovYearWrap::-webkit-scrollbar-track,
+#deferredChannelCards::-webkit-scrollbar-track,
+#jarsList::-webkit-scrollbar-track,
+#loansList::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.manage-list::-webkit-scrollbar-thumb,
+.breakdown-list::-webkit-scrollbar-thumb,
+.top-exp-list::-webkit-scrollbar-thumb,
+.forecast-table::-webkit-scrollbar-thumb,
+.selected-day-items::-webkit-scrollbar-thumb,
+.smart-alerts-stack::-webkit-scrollbar-thumb,
+.calc-result::-webkit-scrollbar-thumb,
+.impact-box::-webkit-scrollbar-thumb,
+.loan-sched-list::-webkit-scrollbar-thumb,
+.tx-list::-webkit-scrollbar-thumb,
+.schedule-list::-webkit-scrollbar-thumb,
+#ovPaymentMixWrap::-webkit-scrollbar-thumb,
+#ovYearWrap::-webkit-scrollbar-thumb,
+#deferredChannelCards::-webkit-scrollbar-thumb,
+#jarsList::-webkit-scrollbar-thumb,
+#loansList::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+/* Prevent flex children from squishing inside bounded scroll containers */
+.tx-list > *,
+.schedule-list > *,
+#deferredChannelCards > *,
+#ovYearWrap > *,
+#jarsList > *,
+#loansList > *,
+.breakdown-list > *,
+.top-exp-list > *,
+.forecast-table > *,
+.manage-list > *,
+.selected-day-items > *,
+.smart-alerts-stack > *,
+.impact-box > * {
+  flex-shrink: 0;
 }
