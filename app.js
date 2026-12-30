@@ -3043,7 +3043,6 @@
       if (summary.loanBorrowDue > 0) parts.push('Nợ ' + formatVnd(summary.loanBorrowDue));
       $('ovMonthProjectedSub').textContent = parts.join(' · ');
     }
-    $('ovMonthNet').textContent = (summary.net >= 0 ? '+' : '') + formatVnd(summary.net);
 
     renderSmartAlerts(state.overview.month, balances, summary);
 
